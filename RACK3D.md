@@ -1908,3 +1908,422 @@ GPU 侧那 300~400ms 挪走；而 `renderPaused` 又把 3D 视窗冻结了同样
 两者都需要 viewer 把 `device_types` 映射成 `RackSceneDevice` 模板交给场景，目前场景只认
 已放置的设备（`toSceneDevices(rack)`），所以要先加一条 `prewarmDeviceTypes()` 通道。
 **未做** —— 代价与收益需要先和用户确认。
+
+---
+
+## 四十二、第 67 轮 B：首屏预编译实测零命中，真正的根因是实例矩阵的 uniform buffer
+
+### 做了什么
+
+按用户要求「3D 视窗初次加载时预编译 板卡坞 / 板卡 / 导轨架 / 导轨器件」实现了完整链路：
+
+- `rack-scene.ts`：`prewarmRack` / `prewarmRuntime` / `prewarmDone` 字段 + `setPrewarmRack()`
+  公开方法；`warmPipelines()` 追加一批；编译完只 `visible = false`、**不 dispose**
+  （`Pipelines` 按 `usedTimes` 引用计数，归零会 `_releasePipeline()` 把管线销毁）；
+  `dispose()` 里回收。
+- `Rack3DViewer.svelte`：`buildPrewarmRack()` 合成一台不进入布局的机柜，覆盖 14 种
+  （板卡坞 1 / 板卡 6 / 导轨架 2 / 导轨器件 5）。类型表用 **starter 库 ∪ 布局库** ——
+  内置 HD 类型是运行时常量，不在 `layout.device_types` 里（`createLayout()` 注释写明），
+  空白场景下布局库是空的，只查布局一个都挑不出来。
+
+### 结果：一条都没命中
+
+实验组（预编译）与对照组（`?noPrewarm=1`）**每一步新建的管线数完全相同**：
+
+| 步骤 | 实验组 | 对照组 |
+| --- | --- | --- |
+| ② 导轨架 | 4 | 4 |
+| ③ 空开 | 8 | 8 |
+| ⑤ 板卡坞 | 17 | 17 |
+| ⑥ 板卡 | 12 | 12 |
+| ⑦ 同型第二张卡 | 0 | 0 |
+
+### 根因
+
+three r180 的 `InstanceNode.setup()`（`nodes/accessors/InstanceNode.js`）有一条硬分叉：
+
+```js
+if ( count <= 1000 ) {
+    instanceMatrixNode = buffer( instanceMatrix.array, 'mat4', Math.max( count, 1 ) ).element( instanceIndex );
+} else {
+    // 走 vertex attribute，名字固定
+}
+```
+
+`count <= 1000` 时实例矩阵进 **uniform buffer**，WGSL 里写成
+`struct NodeBuffer_<自增 id>Struct { value : array<mat4x4<f32>, N> }` —— buffer 的自增 id 和
+数组长度（= 批次容量）都烤进 code。而 `Pipelines` 的 `programs` 缓存按 **code 字符串**寻址：
+
+```js
+let stageVertex = this.programs.vertex.get( nodeBuilderState.vertexShader );
+// 找不到就 new ProgrammableStage(...) → 新 id
+const cacheKey = stageVertex.id + ',' + stageFragment.id + ',' + backend.getRenderCacheKey( renderObject );
+```
+
+于是**每个新建批次的 shader code 都独一无二** → stage id 不同 → 管线 cacheKey 永不相同。
+预编译批与真实放置批是两个不同的 builder 上下文，code 必然不同（实测差异包括
+`nodeUniform7` vs `nodeUniform9`、`@binding(0)` vs `@binding(1)`），所以预编译白编译。
+
+结论：**任何「另建一批再预编译」的做法在当前架构下都不可能命中**，只有复用同一个
+`InstancedMesh` / `NodeBuffer` 实例才行（⑦ 同型第二张卡 0 新建，就是复用了同一批次）。
+
+### 真正的修复：把批次容量抬过 1000
+
+`rack-scene.ts` 新增 `INSTANCE_ATTR_MIN_CAPACITY = 1024`，`poolCapacity()` 取
+`max(1024, 按需容量)`。实例矩阵改走 vertex attribute，code 里只剩固定的 attribute 布局。
+
+| 步骤 | 改前新建管线 | 改后新建管线 |
+| --- | --- | --- |
+| ② 导轨架 | 4 | **1** |
+| ③ 空开 | 8 | **1** |
+| ⑤ 板卡坞 | 17 | **1** |
+| ⑥ 板卡 | 12 | **5** |
+| 场景结束时 caches | 78 | **39** |
+
+代价：每批 64KB 实例矩阵缓冲（1024 × 16 × 4B）。实测 26 个批次共 1.63MB
+（旧路径 0.19MB），`mesh.count` 只覆盖在用槽位，不参与绘制。渲染结果与旧路径逐像素一致
+（`tools/_probe-attrshot.mjs` 两组截图对比），`detailOutOfRackCount = 0`，控制台无错误。
+
+`?instUbo=1` 保留旧行为作对照。
+
+### 预编译的处置
+
+**默认关闭**，用 `?prewarm=1` 打开：它零命中，还让首屏多花约 750ms。
+代码与开关保留，等哪天预编译批能与真实批共用同一个 builder 上下文（例如全局批次池）
+再默认打开。
+
+### 探针
+
+- `tools/_probe-prewarm.mjs`：首屏预编译验收 + 首次放置卡顿（`PREWARM=0` 跑对照组，
+  `QUERY=` 可覆盖 URL 参数）。
+- `tools/_probe-attrshot.mjs`：容量改动后的渲染正确性截图（`TAG=` / `QUERY=`）。
+
+---
+
+## 四十三、第 68 轮：HD 机柜默认参数不一致 + 切换门类型 3D 无反应
+
+### 问题 1：新建的 HD 机柜 ≠ 「切形态再切回 HD」
+
+两处各写各的 HD 参数：
+
+| 来源 | height | width_mm | height_mm | depth_mm | door_type |
+| --- | --- | --- | --- | --- | --- |
+| 新建机柜（`createDefaultRack`） | 74 | — | — | 753 | — |
+| 编辑面板切到 HD（`handleFormFactorChange`） | 74 | 815 | 2200 | 753 | double |
+
+新建的柜缺 `width_mm` / `height_mm` / 双开门，3D 里柜宽、U 单位高度（2200/74 ≈ 29.73mm）和门都不一样。
+
+**修复**：`src/lib/types/constants.ts` 新增 `HD_RACK_DEFAULTS`（74 / 815 / 2200 / 753 / double）作为单一真相源，
+`createDefaultRack`（`form_factor === "hd"` 时展开）与 `EditPanelRack.handleFormFactorChange` 共用。
+`createDefaultRack` 里 `height_mm` 只在 `height === 74` 时写 —— 它与 height 共同决定单位高度，
+调用方传别的 U 数时硬套 2200 会算错。
+
+### 问题 2：切换单门 / 双门，3D 无反应
+
+引擎侧 `deviceShapeKey()` 是认 `doorType` 的（变了就整柜重建），但 viewer 的
+`layoutSignature` **没有把 `door_type` 放进签名** → 改门压根不触发 `rebuild()`。
+`width_mm` / `height_mm` 同样缺失（它们决定柜宽与单位高度，却不在 `height` / `width` 里）。
+
+**修复**：`layoutSignature` 补上 `width_mm` / `height_mm` / `door_type`。
+
+实测（`tools/_probe-door-type.mjs`）：切单开门 → 3D 门数 4 → **0**；切双开门 → **4**。
+
+### 补单开门建模（已实现）
+
+`buildRackDoors()` 原来开头就是 `if (rack.doorType !== "double") return doors;` —— 引擎只实现了
+双开门建模，「单开门」在 3D 里表现为**没有门**。
+
+现在 `single` / `double` 都建模，只有 `undefined`（老布局 / 未设置）不画门：
+
+```ts
+const single = rack.doorType === "single";
+const signs: readonly (1 | -1)[] = single ? [1] : [-1, 1];
+const leafW = single ? widthM : widthM / 2;
+```
+
+单开门 = 整幅一扇、铰链在右侧（+X）、把手落在对侧；其余零件（把手 / 百叶 / 散热孔）都按
+门扇自身尺寸比例摆放，两种门共用同一套建模代码。开门动画、拾取、`restoreDoors()`、
+`openRackDoors()` / `closeRackDoors()` 全部是遍历 `runtime.doors`，与门扇数量无关，无需改动。
+
+实测：单开门 3D 门数 2（前后各一扇）、双开门 4；关闭态门扇完整遮住柜体，把手在左、
+百叶居中、底部两排散热孔；打开态绕右铰链向外开、柜内可见。
+
+### 顺带修：无门机柜的柜内被整组隐藏
+
+`areRackDoorsClosed()` 只看 `doorState`，没有记录时直接当「关着」→ 柜内整组隐藏。
+`door_type` 为 undefined 的机柜（老布局 / 手动清空）因此**永远看不到柜内**——之前
+「无门机柜截图里柜内是空的」就是这个原因，不是布局注入问题。
+
+现在先判 `runtime.doors.length === 0`：没有门就没有东西挡着，柜内照常显示。
+
+### 文案
+
+`dict.zh-CN.ts` 补 4 条：`HD cabinet` → HD 机柜、`Door type` → 门类型、
+`Single door` → 单开门、`Double door` → 双开门。
+（选项带显式 `value`，不会被 translator 的「无 value 的 option 不翻译」规则跳过。）
+
+---
+
+## 四十四、第 69 轮：复制已插板卡的板卡坞后，副本里的板卡点不聚焦
+
+### 现象
+
+3D 视窗**已打开**时复制一个已插板卡的板卡坞，点副本里的板卡：选中态正确（描边、弹窗都对），
+但**相机完全不动**。点源坞里的板卡正常。
+
+### 复现与定位
+
+`tools/_probe-dupdock-live.mjs`（live 场景：先开 3D → 放置 → 复制 → 真实鼠标点击）：
+
+```
+点击副本板卡后： selected = 副本板卡 ✓，camBefore [0,3.9,23.33] → camAfter [0,3.9,23.33]，moved=false
+点击源板卡后：   cam2Before [0,3.9,23.33] → cam2After [0,1.69,12.65]，moved=true
+手动 focusDevice(副本坞)：相机不动
+deviceMeshes.get(副本坞) → 存在，但 Box3.setFromObject() 为「空盒」
+```
+
+引擎侧 `focusDevice()` 本身没问题（`tools/_probe-dupdock-focus.mjs` 里「先复制后开 3D」
+的场景三个目标相机都正确推近）。差别只在**走哪条构建路径**。
+
+**根因**：`buildDeviceIncremental()` 里
+
+```ts
+const sourceGroup = this.deviceModelGroups.get(templateId);
+clone = sourceGroup.clone(true);
+this.deviceModelGroups.set(device.id, clone);
+this.deviceMeshes.set(device.id, clone);      // ← 登记的是「被合空的对象层级」
+```
+
+模板板卡坞的可见件早已全部合批进实例池，**轮廓代理挂在 `lodContent` 下、并不在模型组里**。
+克隆体因此拿到一个没有任何几何子节点的空层级 → `Box3.setFromObject()` 为空 →
+`focusDevice()` 里的 `frameBox()` 无从取景，相机不动。
+
+`appendDeviceDetailBatches()` 末尾本来有「整组被合空就补轮廓代理」的兜底，但那段在
+`if (batched > 0)` 里；克隆体继承的是模板**已经合空**的层级，`batched === 0` → 兜底不跑。
+
+### 修复
+
+1. **新增 `cloneTemplateOutlineProxy()`**（`buildDeviceIncremental()` 收尾处调用）：
+   克隆体的 `deviceMeshes` 登记对象取不到几何时，把模板的独立轮廓代理按 `deltaX / deltaY`
+   克隆一份挂回同一父节点，并登记为新设备的 `deviceMeshes`。模板自己的登记对象就是模型组
+   （`deviceMeshes === deviceModelGroups`）时不补。事务回滚里同步摘掉（`proxyClone`）。
+2. **`focusDevice()` 兜底**：登记对象为空盒时退到 `deviceInstanceBox(deviceId)` ——
+   按该设备占用的实例槽位（detail 批 + shell 批）算并集包围盒，再取景。空盒时相机完全不动
+   是最容易被当成「聚焦坏了」的症状，加一层兜底保证「点得中就推得近」。
+3. **`removeDevice()` 顺手修孤儿**：`deviceMeshes` 的登记对象是独立代理时，原来只删 map 条目、
+   代理仍留在场景图里；现在显式 `parent.remove()`。
+
+### 实测
+
+```
+点击副本板卡后： camBefore [0,3.9,23.33] → camAfter [0,2.05,12.65]，moved=true ✓
+点击源板卡后：   cam2Before [0,2.05,12.65] → cam2After [0,1.69,12.65]，moved=true ✓
+手动 focusDevice(副本坞)： [0,1.69,12.65] → [0,2.05,12.65] ✓（修复前不动）
+副本坞包围盒： 空盒 → 0.719 × 0.341 × 0.008（与源坞同口径）
+控制台无错误；「先复制后开 3D」场景无回归
+```
+
+> ⚠️ 已知局限（未改）：`deviceMeshes` 同时服务「选中描边」和「聚焦取景」，轮廓代理只是
+> 「体积最大的那个零件」，板卡坞取到的是一块 0.719 × 0.341 × 0.008 的薄板。第 65 轮试过
+> 无条件换 `largest` 反而更差；真正的解法是给聚焦单独维护一份**并集包围盒**（本轮只加了
+> 空盒时的兜底，不是常驻并集）。
+
+---
+
+## 四十五、第 70 轮：改首个空开位置，其他（复制出来的）空开跟着跑
+
+### 现象
+
+导轨上放 1 个空开后复制 6 个。**移动首个空开**时，3D 里另外 6 个空开**整体跟着平移**。
+
+### 复现
+
+`tools/_probe-rail-clone-move.mjs`（建 HD 柜 → 放 6U 导轨架 + 1 个空开 → **开 3D** →
+复制 6 次走增量克隆 → 记录每个空开的 3D 世界 X 与模型组父节点 → 移动首个空开 → 再记录）。
+
+修复前：
+
+```
+每个副本的 parentOwner = "6f58e574"（首个空开的模型组）   ← 克隆体挂在模板组里
+移动首个空开 dx = +0.6811 m
+❌ 其他空开被带着动了：6 个全部 delta = +0.681
+```
+
+### 根因
+
+`buildDeviceIncremental()` 的导轨分支：
+
+```ts
+if (device.rail) {
+  // 导轨上多台器件共用 railGroup，只克隆属于模板的那一部分。
+  ...
+  parent = sourceGroup;          // ← 克隆体挂成**模板的子节点**
+}
+```
+
+注释按「多台器件共用一个 railGroup」写的，但 `buildRailObject()` 是**每台器件各建一个**
+`railGroup`（`const railGroup = new THREE.Group(); group.add(railGroup);`）并各自登记到
+`deviceMeshes` / `deviceModelGroups`。于是复制出来的空开全部成了首个空开的子节点，
+`tryApplyRailDelta()` 平移首个空开的 railGroup 时，它们被整组带着走。
+
+> 只有**导轨器件**中招：非导轨分支一直是 `parent = sourceGroup.parent`（平级）。
+
+### 修复
+
+```ts
+parent = sourceGroup.parent ?? runtime.lodContent;
+clone.position.copy(sourceGroup.position);
+clone.quaternion.copy(sourceGroup.quaternion);
+clone.scale.copy(sourceGroup.scale);
+```
+
+克隆体继承模板的局部变换后挂到**模板的父节点下**（与模板平级）。`belongsTo()` 过滤保留
+（模板组里若混有别的器件仍只克隆属于模板的那部分）。另外在 `parent.add(clone)` 之后补一次
+`clone.updateWorldMatrix(true, true)` —— 换了父节点后父链的世界矩阵是旧的，下面的
+`appendDeviceDetailBatches()` 按 `group.updateMatrixWorld(true)` 算实例矩阵会用到旧值。
+
+### 实测
+
+```
+移动首个空开到 x = 300mm（空位）
+  首个空开： groupPosX 0 → 0.291，模型组几何中心 -0.3406 → -0.0496（落到轨道中段）✓
+  其余 6 个： 位置完全不变 ✓
+✅ 其他空开位置未受影响；控制台无错误
+```
+
+截图确认：修复后首个空开单独出现在轨道中段，左侧剩 1 个、右侧 5 个原封不动。
+
+### 探针注意点
+
+- 目标坐标必须落在**空位**上：`layoutRailItems()` 会把越界坐标夹回轨道末端，
+  夹到最后一个器件身上就看不出「移动是否正确」（`TARGET=300` 可用）。
+- 一台设备在同一个实例批里可能占**多个**实例（每个零件一个），量包围盒必须遍历
+  `instancedDeviceIds` 的全部匹配下标，用 `indexOf` 只取第一个零件会得到有噪声的坐标。
+- 复制必须发生在**开 3D 之后**，否则走整柜重建、复现不了。
+
+---
+
+## 四十六、第 71 轮：导轨上复制空开的落点顺序（右侧优先、且就近）
+
+### 现象
+
+导轨架上放 1 个空开后反复复制：第 1 个副本落到右侧紧邻，**第 2 个起直接跳到导轨最右端**
+（690.1 → 654.2 → 618.3 …）；源器件右侧紧邻被占、左侧有空位时则直接落到最左边。
+副本离源器件老远，再拖动源器件时非常容易摆乱。
+
+### 复现
+
+`tools/_probe-rail-dup-order.mjs`（`first` / `last` 两种模式）。修复前每次复制**首个**空开：
+
+```
+第 0 次后：[null]
+第 1 次后：[null, 44.9]
+第 2 次后：[null, 44.9, 690.1]      ← 跳到最右端
+第 3 次后：[null, 44.9, 690.1, 654.2]
+```
+
+### 根因
+
+`duplicateContainerChild()` 的导轨分支是「紧邻右 → 紧邻左 → 整条导轨从最右往左扫」：
+
+```ts
+const candidates = [
+  clampRailStartMM(current.xEndMM + gap, ...),          // 紧邻右
+  clampRailStartMM(current.xStartMM - spec.wMM - gap, ...), // 紧邻左
+];
+const targetX =
+  candidates.find((x) => railPlacementFits(laid, spec, x, railSpec)) ??
+  railFindFreeStartMM(laid, spec, railSpec);            // 最右优先
+```
+
+- 紧邻右被占 → 紧邻左有空位就直接落左（源器件在最左时就是「最左侧」）；
+- 两侧都被占 → `railFindFreeStartMM()` 起点**从大到小**扫，落点恒为**最右**的空位。
+
+### 修复
+
+新增 `railFindFreeStartNearMM(items, candidate, spec, anchor)`（`utils/hd-rail.ts`）：
+
+1. 源器件**右侧**有空间 → 沿右侧创建，取离源器件**最近**的空位（紧邻右放不下就往右找空档，
+   不再跳到导轨最右端）；
+2. 右侧整条导轨都放不下 → 才退到**左侧**，同样取最近；
+3. 都放不下返回 `undefined`。
+
+`duplicateContainerChild()` 改用这个函数。`railFindFreeStartMM()` 原样保留（仍有测试与注释说明
+它是「最右优先」口径）。**不碰** `railSnapStartMM()` / `resolveRailDrop()` —— 拖拽吸附对齐那套
+交互辅助完全不受影响。
+
+### 实测
+
+```
+每次复制首个 / 最后一个空开，结果一致：
+[null, 44.9, 80.8, 116.7, 152.6, 188.5, 224.4]   ← 全部沿源器件右侧依次排开
+```
+
+新增 5 条单元测试（`src/tests/hd-rail.test.ts`）：两侧都空取右、源在中间两侧都空仍取右、
+右侧紧邻被占取右侧**最近**空位（并断言旧口径会丢到更右）、右侧放不下才退左侧、左侧也放不下
+返回 `undefined`。`hd-rail.test.ts` 23 passed。
+
+3D 端到端回归（`tools/_probe-rail-clone-move.mjs`）：副本现在紧贴源器件排开，移动首个空开后
+其余 6 个位置完全不变。
+
+---
+
+## 四十七、第 72 轮：3D 单击空白不应复位，且 2D / 3D 选中必须对齐
+
+### 现象
+
+1. 3D 视窗点机柜以外的地面 / 背景 → **触发复位**（关门 + 相机回默认视角）；
+2. 复位后 3D 已经清选中，**2D 画布仍保持一个机柜被选中** —— 两侧不对齐；
+3. 这时再点 2D 画布里那个「仍被选中」的机柜，**既选不中也不聚焦**
+   （`selection` 的 key 没变，聚焦 effect 直接判重返回）。
+
+### 根因
+
+`Rack3DViewer.svelte` 里 3D 空白单击是**刻意不写 selection** 的（旧注释：只复位 3D 视图，
+否则等价于触发了 2D 画布的空白单击）：
+
+```ts
+instance.onSelectRack = (rackId) => {
+  pickedRack = rackId;
+  if (rackId) { layoutStore.setActiveRack(rackId); selection.selectRack(rackId); }
+  // rackId === null：什么都不写 ← 2D 选中态留着
+};
+instance.onSelectDevice = (payload) => {
+  ...
+  } else if (!pickedRack) {
+    instance?.closeAllDoors();
+    if (view3D.autoFocus) instance?.resetView();   // ← 单击也复位
+  }
+};
+```
+
+于是「单击 = 3D 复位 + 2D 选中不动」，双击才是「同步清 2D 选中 + 复位」。
+
+### 修复
+
+- **单击空白**：`onSelectRack(null)` 里同步 `selection.clearSelection()`（2D / 3D 对齐），
+  `onSelectDevice(null)` **不再**关门 / 复位相机 —— 复位是**双击**的语义。
+- **双击空白**：`onDoubleClickBlank` 里显式 `closeAllDoors()` + `resetView()`。
+  （双击前的两次单击已经把 selection 清掉了，同步 effect 的「无选中」分支不会再跑，
+  相机复位必须在这里显式做。）
+- 新增 `blankClickSuppressReset` 标记：3D 单击空白触发的「无选中」同步 effect
+  只清选中、跳过关门 / 相机复位。**只在这次点击真的会改变 selection 时才置位**，
+  避免「没东西可清」时残留标记、误吞掉下一次 2D 画布空白单击的复位。
+
+### 实测
+
+`tools/_probe-blank-click.mjs`（建 HD 柜 → 开 3D → 3D 点机柜 → 3D 单击空白 → 2D 点机柜 → 3D 双击空白）：
+
+```
+② 3D 点机柜后：     engineRack = 该柜，2D selected = true
+③ 3D 单击空白后：   engineRack = null，2D selected = false，cam 不变
+④ 2D 画布点机柜后： engineRack = 该柜，2D selected = true，cam 移动（聚焦）
+⑤ 3D 双击空白后：   cam 回到 iso 预设（复位）
+✅ 全部 7 项断言通过；控制台无错误
+```
+
+### 探针注意点
+
+- 相机补间（`c.tween`）没结束时投影算出来的屏幕点会落在半路上 → 先等 `c.tween == null`。
+- 投影点仍可能拾取不到（投影与射线口径不一致）→ 探针里加了「扫描画布找一个确实命中的点」兜底。
+- 机柜处于选中态时，3D 视窗里会盖着机柜弹窗 DOM，`document.elementFromPoint` 可能不是画布。

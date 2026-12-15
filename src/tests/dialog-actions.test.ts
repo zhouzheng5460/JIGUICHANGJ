@@ -6,7 +6,7 @@
  * removal is immediate with an undo toast (#2993); rack deletion still opens
  * the confirmDelete dialog, since a rack carries every device it holds.
  *
- * Also covers handleNewRack(), which creates a 24U rack directly on the canvas
+ * Also covers handleNewRack(), which creates a 74U HD rack directly on the canvas
  * and selects it (#2732). The New Rack wizard was removed in #2747, so no entry
  * point opens a dialog to create a rack.
  */
@@ -367,7 +367,7 @@ describe("handleConfirmDelete", () => {
 describe("handleNewRack", () => {
   beforeEach(resetAll);
 
-  it("creates a 24U rack and selects it, without opening the wizard", () => {
+  it("creates a 74U HD rack and selects it, without opening the wizard", () => {
     const layoutStore = getLayoutStore();
     const selectionStore = getSelectionStore();
     const beforeIds = new Set(layoutStore.racks.map((rack) => rack.id));
@@ -376,7 +376,10 @@ describe("handleNewRack", () => {
 
     const created = layoutStore.racks.find((rack) => !beforeIds.has(rack.id));
     expect(created).toBeDefined();
-    expect(created?.height).toBe(24);
+    // HD 机柜是默认形态：74U、19"、内部深度 753mm。
+    expect(created?.height).toBe(74);
+    expect(created?.form_factor).toBe("hd");
+    expect(created?.depth_mm).toBe(753);
     expect(selectionStore.isRackSelected).toBe(true);
     expect(selectionStore.selectedRackId).toBe(created?.id);
     // No dialog is opened: the New Rack wizard was removed in #2747, so the

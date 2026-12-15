@@ -285,6 +285,9 @@ export function railCanAppend(
  * 在整条导轨上扫描一个能放下 candidate 的空位：优先右侧、其次左侧。
  * 用于「复制内部模块」——源模块紧邻两侧被占时，只要导轨别处有空位也应能放下，
  * 不能只看源模块左右紧邻的一格。
+ *
+ * ⚠️ 它取的是**最右**的那个空位（起点从大到小扫），落点会离源模块很远。
+ * 复制内部模块请用 `railFindFreeStartNearMM()`（右侧优先、且就近）。
  */
 export function railFindFreeStartMM(
   items: readonly RailLayoutItem[],
@@ -304,6 +307,48 @@ export function railFindFreeStartMM(
   for (const start of unique) {
     if (railPlacementFits(items, candidate, start, spec)) return start;
   }
+  return undefined;
+}
+
+/**
+ * 第 71 轮：以**源器件**为锚点找空位 —— 右侧优先、且**就近**。
+ *
+ * 复制内部模块的落点口径（用户确认）：
+ *   1. 源器件**右侧**有空间 → 沿右侧创建，取离源器件**最近**的那个空位
+ *      （紧邻右缘放不下时，依次往右找空档，而不是直接跳到导轨最右端）；
+ *   2. 右侧整条导轨都放不下 → 才退到**左侧**，同样取最近的那个空位；
+ *   3. 都放不下返回 undefined。
+ *
+ * 与 `railFindFreeStartMM()` 的区别：那个从最右往左扫，会把复制出来的器件
+ * 丢到导轨最右端，和源器件隔着老远 —— 再拖动源器件时非常容易摆乱。
+ *
+ * 只影响「复制」的落点选择，**不碰** `railSnapStartMM()` / 拖拽吸附那一套。
+ */
+export function railFindFreeStartNearMM(
+  items: readonly RailLayoutItem[],
+  candidate: RailDeviceSpec,
+  spec: RailSpec,
+  anchor: { xStartMM: number; xEndMM: number },
+): number | undefined {
+  const anchors: number[] = [maxStartMM(candidate.wMM, spec), spec.marginEndMM];
+  for (const item of items) {
+    const gap = Math.max(item.spec.minClearanceMM, candidate.minClearanceMM);
+    anchors.push(item.xEndMM + gap);
+    anchors.push(item.xStartMM - candidate.wMM - gap);
+  }
+  // clamp 保证在导轨有效范围内；去重后逐个验证能不能放。
+  const fits = [
+    ...new Set(anchors.map((a) => clampRailStartMM(a, candidate.wMM, spec))),
+  ].filter((start) => railPlacementFits(items, candidate, start, spec));
+  // 能放下的位置必然整块落在源器件右侧或左侧（重叠的会被 railPlacementFits 拒掉）。
+  const right = fits
+    .filter((start) => start >= anchor.xEndMM - 1e-6)
+    .sort((a, b) => a - b);
+  if (right.length > 0) return right[0];
+  const left = fits
+    .filter((start) => start + candidate.wMM <= anchor.xStartMM + 1e-6)
+    .sort((a, b) => b - a);
+  if (left.length > 0) return left[0];
   return undefined;
 }
 

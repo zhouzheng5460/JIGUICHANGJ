@@ -4,7 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Calendar Versioning](https://calver.org/).
 
-## [Unreleased]
+## [26.12.1] - 2026-12-15
+
+### 机柜 3D 配置器 · 首建性能与 HD 机柜一致性修复
+
+本版本收敛第 67–72 轮实测与修复：定位首建卡顿的真正根因，统一 HD 机柜默认参数，补齐单开门建模，并修复复制场景下的聚焦、位移串动、落点顺序以及 2D/3D 选中对齐问题。
+
+### Fixed
+
+- 首屏预编译实测「零命中」：three r180 在实例数 ≤1000 时把实例矩阵放进 uniform buffer，批次容量与自增 buffer id 被烤进 shader code，导致每个新批次的管线缓存键都不同。将实例批次容量下限提升到 1024 并改走 vertex attribute 后，导轨架 / 空开 / 板卡坞 / 板卡首次放置新建管线数由 4 / 8 / 17 / 12 降为 1 / 1 / 1 / 5，场景结束时管线缓存由 78 降至 39。预编译链路默认关闭，可用 `?prewarm=1` 开启对照
+- HD 机柜默认参数不一致：新增 `HD_RACK_DEFAULTS`（74U / 815mm / 2200mm / 753mm / 双开门）作为单一真相源，新建机柜与编辑面板切形态共用；新建机柜默认改为 74U HD 机柜
+- 切换单门 / 双门时 3D 无反应：`layoutSignature` 补上 `width_mm` / `height_mm` / `door_type`；补齐单开门建模（整幅一扇、右侧铰链）；无门机柜不再因缺少门状态而隐藏柜内设备
+- 复制已插板卡的板卡坞后副本板卡无法聚焦：克隆体补回轮廓代理，聚焦遇到空盒时按实例槽位计算包围盒兜底；删除设备时清理孤儿代理
+- 复制导轨器件后移动首个器件会带着其他副本一起平移：克隆体改为挂到模板父节点并继承局部变换，补世界矩阵更新
+- 导轨上复制器件的落点改为以源器件为锚点、右侧优先且就近：新增 `railFindFreeStartNearMM()`，连续复制空开不再跳到导轨最右端或最左端；拖拽吸附逻辑不受影响
+- 3D 单击空白只同步清除 2D/3D 选中，不再关门或复位相机；相机复位恢复为双击空白的语义，避免 2D/3D 选中错位后无法再次聚焦
+- 中文词典补充 `HD cabinet`、`Door type`、`Single door`、`Double door`
 
 ### Changed
 
@@ -12,6 +27,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - 移除 README 中的上游品牌标识、演示配图与相关引用说明，同步清理对外文档中的上游名称
 - 项目许可证由 MIT 改为专有「保留所有权利」（`LICENSE`），包元数据标记为 `UNLICENSED`
 - 同步更新贡献说明、交接文档与第三方致谢中的许可表述
+
+### Technical
+
+- `RACK3D.md` 补充第 67–72 轮根因分析、探针方法与实测数据，作为后续回归依据
 
 ## [26.12.0] - 2026-12-15
 

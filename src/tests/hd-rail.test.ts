@@ -10,6 +10,7 @@ import {
   isRailFrameType,
   railPlacementFits,
   railFindFreeStartMM,
+  railFindFreeStartNearMM,
   railSnapStartMM,
   clampRailStartMM,
   RAIL_MARGIN_END_MM,
@@ -211,5 +212,64 @@ describe("railFindFreeStartMM（复制器件时扫描整条导轨空位）", () 
     const laid = layoutRailItems([item("brk", 35.9)], rail).items;
     const free = railFindFreeStartMM(laid, spec(35.9), rail);
     expect(free!).toBeGreaterThan(laid[0]!.xStartMM);
+  });
+});
+
+describe("railFindFreeStartNearMM（复制落点：右侧优先且就近）", () => {
+  const rail = makeRailSpec(600); // 有效长度 582
+
+  it("两侧都空时落在源器件右侧紧邻", () => {
+    const laid = layoutRailItems([item("brk", 35.9)], rail).items;
+    const anchor = laid[0]!;
+    const free = railFindFreeStartNearMM(laid, spec(35.9), rail, anchor);
+    expect(free).toBeCloseTo(anchor.xEndMM, 5);
+  });
+
+  it("源器件在中间、两侧都有空位时仍然取右侧", () => {
+    // 手动摆位：源器件在 300..335.9，左右都空。
+    const laid = layoutRailItems(
+      [{ id: "src", spec: spec(35.9), xStartMM: 300 }],
+      rail,
+    ).items;
+    const free = railFindFreeStartNearMM(laid, spec(35.9), rail, laid[0]!);
+    expect(free).toBeCloseTo(335.9, 5);
+  });
+
+  it("右侧紧邻被占时取右侧**最近**的空位，而不是导轨最右端", () => {
+    // 源器件 9..44.9，紧邻右侧 44.9..80.8 被占；右侧远处还有大片空白。
+    const laid = layoutRailItems(
+      [
+        { id: "src", spec: spec(35.9), xStartMM: 9 },
+        { id: "right", spec: spec(35.9), xStartMM: 44.9 },
+      ],
+      rail,
+    ).items;
+    const src = laid.find((i) => i.id === "src")!;
+    const free = railFindFreeStartNearMM(laid, spec(35.9), rail, src);
+    expect(free).toBeCloseTo(80.8, 5);
+    // 旧口径 railFindFreeStartMM 会直接丢到最右端。
+    expect(railFindFreeStartMM(laid, spec(35.9), rail)!).toBeGreaterThan(free!);
+  });
+
+  it("右侧整条导轨都放不下时，才退到左侧最近空位", () => {
+    // 源器件在最右端：xStart = 600 - 9 - 35.9 = 555.1
+    const laid = layoutRailItems(
+      [{ id: "src", spec: spec(35.9), xStartMM: 555.1 }],
+      rail,
+    ).items;
+    const src = laid[0]!;
+    const free = railFindFreeStartNearMM(laid, spec(35.9), rail, src);
+    expect(free).toBeCloseTo(555.1 - 35.9, 5);
+  });
+
+  it("左侧也放不下时返回 undefined", () => {
+    // 导轨塞满：582 / 35.9 ≈ 16 个，源器件取中间那个。
+    const inputs = Array.from({ length: 16 }, (_, i) => ({
+      id: `brk-${i}`,
+      spec: spec(35.9),
+    }));
+    const laid = layoutRailItems(inputs, rail).items;
+    const src = laid[8]!;
+    expect(railFindFreeStartNearMM(laid, spec(35.9), rail, src)).toBeUndefined();
   });
 });

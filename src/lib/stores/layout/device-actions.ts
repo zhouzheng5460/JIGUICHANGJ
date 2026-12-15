@@ -29,7 +29,7 @@ import {
   clampRailStartMM,
   isRailFrameType,
   layoutRailItems,
-  railFindFreeStartMM,
+  railFindFreeStartNearMM,
   makeRailSpec,
   railPlacementFits,
   railDeviceSpec,
@@ -114,16 +114,11 @@ function duplicateContainerChild(
     const current = laid.find((item) => item.id === sourceDevice.id);
     if (!current) return { error: "无可用位置" };
 
-    const gap = Math.max(current.spec.minClearanceMM, spec.minClearanceMM);
-    const candidates = [
-      clampRailStartMM(current.xEndMM + gap, spec.wMM, railSpec),
-      clampRailStartMM(current.xStartMM - spec.wMM - gap, spec.wMM, railSpec),
-    ];
-    // 先看源模块紧邻左右；两侧都被占时扫描整条导轨找空位（右侧优先），
-    // 避免导轨明明还有空间却提示「无可用位置」。
-    const targetX =
-      candidates.find((x) => railPlacementFits(laid, spec, x, railSpec)) ??
-      railFindFreeStartMM(laid, spec, railSpec);
+    // 第 71 轮：复制落点 = **源器件右侧优先、且就近**；右侧整条导轨都放不下
+    // 才退到左侧（同样就近）。旧实现是「紧邻右 → 紧邻左 → 整条导轨从最右往左扫」，
+    // 源器件右侧被占、左侧有空位时会把副本丢到最左边；两侧都被占时又会直接跳到
+    // 导轨最右端 —— 副本离源器件老远，再拖动源器件时非常容易摆乱。
+    const targetX = railFindFreeStartNearMM(laid, spec, railSpec, current);
     if (targetX === undefined) return { error: "无可用位置" };
     copy = withRailXStart(copy, targetX);
   } else if (containerType) {

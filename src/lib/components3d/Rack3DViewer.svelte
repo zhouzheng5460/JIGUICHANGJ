@@ -61,6 +61,7 @@
     railXStartOf,
   } from "$lib/utils/hd-rail";
   import { railLengthMm } from "$lib/utils/collision";
+  import { getStarterLibrary } from "$lib/data/starterLibrary";
   import {
     lanActionLabel,
     lanIsPlugged,
@@ -79,7 +80,7 @@
     findBoardCardType,
     type LightState,
   } from "$lib/telemetry/hd-lights";
-  import type { Rack } from "$lib/types";
+  import type { DeviceType, PlacedDevice, Rack } from "$lib/types";
 
   interface Props {
     open: boolean;
@@ -171,6 +172,12 @@
 
   /** 当前选中的机柜（机柜整体也是可交互对象） */
   let pickedRack = $state<string | null>(null);
+  /**
+   * 第 72 轮：3D **单击**空白（地面 / 背景）只同步清选中，不关门、不复位相机
+   * —— 复位是**双击**的语义。由 `onSelectRack(null)` 置位，下方「无选中」
+   * 同步 effect 消费一次后清零。
+   */
+  let blankClickSuppressReset = false;
   /** 机柜弹窗的屏幕坐标 */
   let rackAnchor = $state<PopupAnchor | null>(null);
   /** 近景时只隐藏机柜弹窗 DOM；选中态 / 轮廓 / 相机聚焦全部保留 */
@@ -269,7 +276,10 @@
   };
 
   // ---------------------------------------------------------------- 映射
-  function toSceneDevices(rack: Rack): RackSceneDevice[] {
+  function toSceneDevices(
+    rack: Rack,
+    types: DeviceType[] = layoutStore.device_types,
+  ): RackSceneDevice[] {
     // Resolve each HD board card's carrier so its 3D position follows the
     // cage's absolute U plus the slot row, not the child's 0-indexed position.
     const cards = new Map<
@@ -280,7 +290,7 @@
       if (!placed.device_type.startsWith("hd-card-") || !placed.container_id) continue;
       const carrier = rack.devices.find((d) => d.id === placed.container_id);
       if (!carrier) continue;
-      const carrierType = layoutStore.device_types.find(
+      const carrierType = types.find(
         (d) => d.slug === carrier.device_type,
       );
       const slot = carrierType?.slots?.find((s) => s.id === placed.slot_id);
@@ -314,7 +324,7 @@
       }
     >();
     for (const frame of rack.devices) {
-      const frameType = layoutStore.device_types.find(
+      const frameType = types.find(
         (d) => d.slug === frame.device_type,
       );
       if (!isRailFrameType(frameType)) continue;
@@ -322,7 +332,7 @@
         .filter((child) => child.container_id === frame.id)
         .map((child) => {
           const spec = railDeviceSpec(
-            layoutStore.device_types.find((d) => d.slug === child.device_type),
+            types.find((d) => d.slug === child.device_type),
           );
           return spec
             ? { id: child.id, spec, xStartMM: railXStartOf(child) }
@@ -365,7 +375,7 @@
           rails.has(placed.id),
       )
       .map((placed) => {
-        const deviceType = layoutStore.device_types.find(
+        const deviceType = types.find(
           (d) => d.slug === placed.device_type,
         );
         const card = cards.get(placed.id);
@@ -429,6 +439,108 @@
           ),
         } satisfies RackSceneDevice;
       });
+  }
+
+  /**
+   * 第 67 轮：首屏预编译用的**合成机柜**。
+   *
+   * 只放「板卡坞 + 板卡」「导轨架 + 导轨器件」——这四类是新类型首次放置时
+   * 编译开销最大的（实测每种 ~320ms 主线程长任务 + ~700ms 帧间隔）。
+   * 预编译必须发生在 3D 视窗初次加载时：动作时无论如何优化不掉（TSL 节点图
+   * 构建是同步的，`compileAsync` 只能挪走 GPU 侧那一半）。
+   *
+   * 类型表用 **starter 库 ∪ 布局库**（布局优先）：内置 HD 类型是运行时常量，
+   * 并不在 `layout.device_types` 里（`createLayout()` 的注释写明了这点），
+   * 空白场景下布局库是空的，只查布局会一个都挑不出来。
+   *
+   * 合成机柜**不进入布局**，只是把 `toSceneDevices()` 跑一遍拿到与真实放置
+   * 完全一致的 `RackSceneDevice`（导轨排布、板卡列号都走同一套引擎）。
+   */
+  function buildPrewarmRack(): RackSceneRack | null {
+    const merged = new Map<string, DeviceType>();
+    for (const type of getStarterLibrary()) merged.set(type.slug, type);
+    for (const type of layoutStore.device_types) merged.set(type.slug, type);
+    const types = [...merged.values()];
+
+    // 板卡坞：有 bay 槽且不是导轨架；导轨架：全部槽都是 rail。
+    const bays = types.filter(
+      (t) =>
+        !isRailFrameType(t) && (t.slots ?? []).some((s) => s.mountKind === "bay"),
+    );
+    const rails = types.filter((t) => isRailFrameType(t));
+    // 板卡按引擎同一套判据识别（`toSceneDevices` 里就是 `hd-card-` 前缀）。
+    const cards = types.filter((t) => t.slug.startsWith("hd-card-"));
+    // 导轨器件：有 rail 规格（空开 / 电源 / 大电源 / 首尾占位模块）。
+    const railDevices = types.filter((t) => !!railDeviceSpec(t));
+
+    const hosts: Array<{ host: DeviceType; children: DeviceType[] }> = [
+      ...bays.map((host) => ({ host, children: cards })),
+      ...rails.map((host) => ({ host, children: railDevices })),
+    ].filter((entry) => entry.children.length > 0);
+    if (hosts.length === 0) return null;
+
+    const devices: PlacedDevice[] = [];
+    let cursor = 6;
+    for (const { host, children } of hosts) {
+      const hostId = `__prewarm__${host.slug}`;
+      devices.push({
+        id: hostId,
+        device_type: host.slug,
+        position: cursor,
+        face: "front",
+      });
+      const slots = (host.slots ?? []).filter((slot) =>
+        isRailFrameType(host) ? slot.mountKind === "rail" : slot.mountKind === "bay",
+      );
+      if (slots.length > 0) {
+        children.forEach((child, index) => {
+          devices.push({
+            id: `__prewarm__${host.slug}__${child.slug}`,
+            device_type: child.slug,
+            position: 0,
+            face: "front",
+            container_id: hostId,
+            slot_id: slots[index % slots.length]!.id,
+          });
+        });
+      }
+      cursor += (host.u_height ?? 1) * 6;
+    }
+
+    const template = layoutStore.racks[0];
+    const neededU = hosts.reduce((sum, entry) => sum + (entry.host.u_height ?? 1), 0);
+    const rack: Rack = {
+      id: "__prewarm__",
+      name: "预编译",
+      // 合成柜要装得下所有宿主，模板柜太矮就撑高（外壳管线首屏已编译过，
+      // 柜高只影响几何位置，不影响材质管线缓存键）。
+      height: Math.max(template?.height ?? 24, neededU + 2),
+      width: template?.width ?? 19,
+      width_mm: template?.width_mm ?? 815,
+      height_mm: template?.height_mm,
+      depth_mm: template?.depth_mm ?? 1000,
+      form_factor: template?.form_factor ?? "4-post-cabinet",
+      // 门 / 侧板与真实机柜同配置，首屏已经编译过，这里不必重复。
+      door_type: undefined,
+      desc_units: false,
+      show_rear: true,
+      starting_unit: 1,
+      position: 0,
+      devices,
+    };
+
+    return {
+      id: rack.id,
+      name: rack.name,
+      heightU: rack.height,
+      widthIn: rack.width,
+      widthMm: rack.width_mm,
+      heightMm: rack.height_mm,
+      depthMm: rack.depth_mm ?? 1000,
+      formFactor: rack.form_factor,
+      doorType: rack.door_type,
+      devices: toSceneDevices(rack, types),
+    };
   }
 
   /**
@@ -798,6 +910,9 @@
     }
 
     let instance: RackSceneController | null = null;
+    // 第 72 轮：3D **单击**空白只同步清选中，不关门、不复位相机（复位是双击的语义）。
+    // 这个标记由 onSelectRack(null) 置位、由下方「无选中」同步 effect 消费。
+    blankClickSuppressReset = false;
     untrack(() => {
       try {
         instance = new RackSceneController(canvas);
@@ -815,23 +930,33 @@
           pickedRack = rackId;
           rackAnchor = null;
           // 3D 内点选机柜时同步 2D 选中态（2D→3D 见下方 sync 效果）。
-          // ⚠️ 点地面 / 空白（rackId === null）只复位 3D 视图，绝不写 selection
-          // 或 activeRack：否则等价于触发了 2D 画布的空白单击，会把 2D 选中态清掉。
           if (rackId) {
             layoutStore.setActiveRack(rackId);
             selection.selectRack(rackId);
+            return;
           }
+          // 第 72 轮：点地面 / 背景必须**同步清掉 2D 选中**。
+          // 旧实现刻意不写 selection（「只复位 3D 视图」），结果是 3D 已经清选中、
+          // 2D 画布还留着机柜选中 —— 两侧不对齐，而且再点那个机柜既选不中也不聚焦
+          // （selection key 没变，聚焦 effect 直接判重返回）。
+          // 只在**真的会改变 selection** 时才置抑制标记，避免「没东西可清」时残留、
+          // 误吞掉下一次 2D 画布空白单击的复位。
+          blankClickSuppressReset = selection.selectedType !== null;
+          selection.clearSelection();
         };
         instance.onDoubleClickBlank = () => {
           // 双击 3D 空白：用户明确要求同步复位 2D 画布选中。
-          // 只写共享真相源 selection，3D 侧清选中/关门/相机复位由下方同步 effect 完成，
-          // 避免在这里直接操作 controller 与 effect 抢同一份状态。
           selection.clearSelection();
           layoutStore.setActiveRack(null);
           picked = null;
           anchor = null;
           pickedRack = null;
           rackAnchor = null;
+          // 第 72 轮：双击前的两次单击已经把 selection 清掉了，下方同步 effect 的
+          // 「无选中」分支不会再跑 —— 关门 / 相机复位必须在这里显式做。
+          blankClickSuppressReset = false;
+          instance?.closeAllDoors();
+          if (view3D.autoFocus) instance?.resetView();
         };
         instance.onSelectDevice = (payload) => {
           picked = payload;
@@ -844,10 +969,9 @@
             // 3D 内选设备时同步 2D 选中态，实现双向联动
             selection.selectDevice(payload.rackId, payload.deviceId);
           } else if (!pickedRack) {
-            // 点在地面 / 空白：只复位 3D 相机并关门，2D 选中态保持不变。
+            // 第 72 轮：单击空白**不再**关门 / 复位相机 —— 复位是双击的语义。
+            // 选中态已经在 onSelectRack(null) 里同步清掉了。
             rackAnchor = null;
-            instance?.closeAllDoors();
-            if (view3D.autoFocus) instance?.resetView();
           }
         };
         instance.onSelectProp = (propId) => {
@@ -1063,7 +1187,11 @@
     orderedRacks()
       .map(
         (rack) =>
-          `${rack.id}@${rack.position}:${rack.height}:${rack.width}:${rack.depth_mm ?? 1000}:${rack.form_factor}:` +
+          // width_mm / height_mm / door_type 必须进签名：它们都直接决定 3D 几何
+          // （柜宽、自定义单位高度、门扇数），却不在 height / width / form_factor
+          // 里。漏掉 door_type 的后果就是「编辑面板切单门 / 双门，3D 里门不变」——
+          // 引擎侧 `deviceShapeKey` 是认 doorType 的，但 viewer 压根没触发 rebuild。
+          `${rack.id}@${rack.position}:${rack.height}:${rack.width}:${rack.width_mm ?? ""}:${rack.height_mm ?? ""}:${rack.depth_mm ?? 1000}:${rack.form_factor}:${rack.door_type ?? ""}:` +
           rack.devices
             .map(
               (d) =>
@@ -1132,6 +1260,35 @@
   $effect(() => {
     void layoutSignature;
     untrack(() => scheduleRebuild());
+  });
+
+  // 第 67 轮：首屏预编译板卡坞 / 板卡 / 导轨架 / 导轨器件的渲染管线。
+  //
+  // ⚠️ **默认关闭**，用 `?prewarm=1` 打开。实测它一条管线都命中不了：three 的
+  // `programs` 缓存按 shader code 字符串寻址，而 code 里烤进了 builder 内部的
+  // uniform 序号与 bind group 布局（`nodeUniform7` / `@binding(0)` vs
+  // `nodeUniform9` / `@binding(1)`）。预编译批与真实放置批是两个不同的 builder
+  // 上下文，code 必然不同 → 管线 cacheKey 不同 → 白编译，还让首屏多花约 750ms。
+  //
+  // 真正解决问题的是 `rack-scene.ts` 的 `INSTANCE_ATTR_MIN_CAPACITY`（实例矩阵
+  // 改走 vertex attribute，管线数 4/8/17/12 → 1/1/1/5）。等哪天预编译批能与
+  // 真实批共用同一个 builder 上下文（例如全局批次池），再把这个开关默认打开。
+  //
+  // 不能在控制器创建时同步调用：那一刻布局可能还没加载完，自定义类型还没进
+  // `device_types`（第一版就栽在这）。这里用 $effect 跟 `device_types` +
+  // `sceneToken`，控制器就绪后发一次；守卫按**控制器实例**记 —— 3D 面板关闭
+  // 重开会换一个新控制器（新 renderer、管线缓存也是新的），那种情况要再预热。
+  let prewarmController: RackSceneController | null = null;
+  $effect(() => {
+    void sceneToken;
+    void layoutStore.device_types;
+    const instance = controller;
+    if (!instance || prewarmController === instance) return;
+    if (!new URLSearchParams(location.search).has("prewarm")) return;
+    const rack = untrack(() => buildPrewarmRack());
+    if (!rack) return;
+    prewarmController = instance;
+    untrack(() => instance.setPrewarmRack(rack));
   });
 
   // 状态注入只驱动动画：空开拨杆角度、板卡 2s 插拔 + 透明拾取占位。
@@ -1275,6 +1432,12 @@
       pickedRack = null;
       rackAnchor = null;
       controller.clearSelection();
+      // 第 72 轮：这次清选中是 **3D 单击空白**触发的 —— 只清选中，不关门、不复位相机。
+      // 复位留给双击（onDoubleClickBlank 里显式做）。
+      if (blankClickSuppressReset) {
+        blankClickSuppressReset = false;
+        return;
+      }
       // 画布点空白 = 退出当前查看状态：相机复位的同时关掉所有柜门。
       // 之前的实现只清选中，门会保持打开（用户报的 bug）。
       controller.closeAllDoors();

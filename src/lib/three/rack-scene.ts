@@ -1127,8 +1127,30 @@ const RENDER_PAUSE_WATCHDOG_MS = 12000;
 // 容量只在建柜时按需求分配，增量新增设备不会扩容，所以冗余必须留得足够大。
 const POOL_SPARE_RATIO = 2.0;
 const POOL_SPARE_MIN = 24;
+/**
+ * 第 67 轮：实例批容量的**下限**。
+ *
+ * three r180 的 `InstanceNode.setup()` 里有一条硬分叉（`nodes/accessors/
+ * InstanceNode.js`）：实例数 ≤ 1000 时实例矩阵走 **uniform buffer**，WGSL 里
+ * 写成 `struct NodeBuffer_<自增 id>Struct { value : array<mat4x4<f32>, N> }`；
+ * > 1000 才走 **vertex attribute**，名字固定。
+ *
+ * uniform buffer 那条路的 code 里同时烤进了「buffer 的自增 id」和「数组长度」，
+ * 于是**每个新建批次生成的 shader code 都独一无二** → three 的 `programs` 缓存
+ * （按 code 字符串寻址）永不命中 → 管线 cacheKey 永不相同。实测每放一种新设备
+ * 都要新建 4~17 条管线，首屏预编译一条都命中不了，就是这个原因。
+ *
+ * 把容量统一抬到 1000 以上，实例矩阵改走 vertex attribute，code 里就只剩
+ * 固定的 attribute 布局 —— 同几何 + 同材质的批次才能真正复用管线。
+ * 代价是每批 64KB 实例矩阵缓冲（1024 × 16 × 4B），`mesh.count` 只覆盖在用槽位，
+ * 不参与绘制。
+ */
+const INSTANCE_ATTR_MIN_CAPACITY = 1024;
 function poolCapacity(demand: number): number {
-  return demand + Math.max(POOL_SPARE_MIN, Math.ceil(demand * POOL_SPARE_RATIO));
+  const spare = demand + Math.max(POOL_SPARE_MIN, Math.ceil(demand * POOL_SPARE_RATIO));
+  // `?instUbo=1`：对照组开关，恢复「按需容量 + uniform buffer」的旧行为。
+  if (new URLSearchParams(location.search).has("instUbo")) return spare;
+  return Math.max(INSTANCE_ATTR_MIN_CAPACITY, spare);
 }
 const HIDDEN_INSTANCE_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
 
@@ -3812,6 +3834,20 @@ export class RackSceneController {
    * 不再整场重来。全量重建会清空（材质是新建的，旧批次的成果不再适用）。
    */
   private warmedRackIds = new Set<string>();
+  /**
+   * 第 67 轮：首屏预编译用的**合成机柜**（viewer 传入）。
+   *
+   * 场景只认「已放置的设备」，拿不到设备库，所以由 viewer 合成一台机柜
+   * （板卡坞 + 板卡 / 导轨架 + 导轨器件）交过来，这里建一台**隐藏的临时
+   * runtime** 把它编译掉。
+   *
+   * ⚠️ 编译完**绝对不能 dispose**：`Pipelines` 按 `usedTimes` 引用计数，
+   * 归零会 `_releasePipeline()` 把管线销毁（`common/Pipelines.js:196-215`），
+   * 预热就白做了。所以临时 runtime 编译完只 `visible = false`，对象留着。
+   */
+  private prewarmRack: RackSceneRack | null = null;
+  private prewarmRuntime: RackRuntime | null = null;
+  private prewarmDone = false;
   private warmSkeletonReady = false;
   private warmTotalBatches = 0;
   private warmDoneBatches = 0;
@@ -4219,7 +4255,9 @@ export class RackSceneController {
       (runtime) => !this.warmedRackIds.has(runtime.id),
     );
     const needSkeleton = !this.warmSkeletonReady;
-    if (!needSkeleton && pendingRacks.length === 0) {
+    // 第 67 轮：合成机柜（板卡坞 / 板卡 / 导轨架 / 导轨器件）也算一批。
+    const needPrewarm = this.prewarmRack !== null && !this.prewarmDone;
+    if (!needSkeleton && pendingRacks.length === 0 && !needPrewarm) {
       this.warmSkipped += 1;
       return;
     }
@@ -4229,7 +4267,8 @@ export class RackSceneController {
     this.warmPending = true;
     this.renderPaused = true;
     this.renderPausedSince = performance.now();
-    this.warmTotalBatches = (needSkeleton ? 1 : 0) + pendingRacks.length;
+    this.warmTotalBatches =
+      (needSkeleton ? 1 : 0) + pendingRacks.length + (needPrewarm ? 1 : 0);
     this.warmDoneBatches = 0;
     this.emitWarmProgress("准备渲染管线", 0);
 
@@ -4306,6 +4345,26 @@ export class RackSceneController {
         if (runtime.lodContent) runtime.lodContent.visible = false;
         this.warmedRackIds.add(runtime.id);
       }
+      if (needPrewarm && this.prewarmRack) {
+        const rack = this.prewarmRack;
+        this.emitWarmProgress("预编译设备库", this.warmProgressRatio());
+        // 建一台**隐藏的临时 runtime**。它不进 `this.racks`，因此不参与任何
+        // 增量快速路径、不进 LOD、不被 clearRacks() 回收。
+        const runtime = this.buildRack(rack, true);
+        this.root.add(runtime.group);
+        this.updateSharedDetailInstances(runtime);
+        this.updatePooledLights(runtime);
+        this.updateLanPoolInstances(runtime);
+        this.updateSocketPoolInstances(runtime);
+        this.updatePlaceholderPoolInstances(runtime);
+        this.updateShellInstances(runtime);
+        await compileOne(runtime.group);
+        // ⚠️ 只藏起来，**不能 dispose** —— 管线缓存按 usedTimes 引用计数，
+        // 归零会被 _releasePipeline() 销毁，预热就白做了。
+        runtime.group.visible = false;
+        this.prewarmRuntime = runtime;
+        this.prewarmDone = true;
+      }
     } finally {
       if (hasPassContext) {
         renderer.setRenderTarget(previousTarget);
@@ -4333,6 +4392,19 @@ export class RackSceneController {
         queueMicrotask(() => void this.warmPipelines());
       }
     }
+  }
+
+  /**
+   * 第 67 轮：设置首屏预编译用的合成机柜。
+   * 传 `null` 关闭。设置后如果预热已经跑完会立刻补跑一批。
+   */
+  setPrewarmRack(rack: RackSceneRack | null): void {
+    if (this.disposed) return;
+    // `?noPrewarm=1`：对照组开关，用来量"不做首屏预编译"时的首屏与首次放置耗时。
+    if (new URLSearchParams(location.search).has("noPrewarm")) return;
+    this.prewarmRack = rack;
+    this.prewarmDone = false;
+    if (this.rendererReady) void this.warmPipelines();
   }
 
   private warmProgressRatio(): number {
@@ -6488,6 +6560,8 @@ export class RackSceneController {
     let clone: THREE.Object3D | undefined;
     let cloneParent: THREE.Object3D | undefined;
     let anchorClone: THREE.Object3D | undefined;
+    /** 第 69 轮：克隆体补出来的轮廓代理（回滚时要一起摘掉）。 */
+    let proxyClone: THREE.Object3D | undefined;
     const rollback = (): void => {
       for (const slot of allocated) {
         releasePoolSlot(
@@ -6506,6 +6580,7 @@ export class RackSceneController {
         }
       });
       anchorClone?.parent?.remove(anchorClone);
+      proxyClone?.parent?.remove(proxyClone);
       const drop = <V>(map: Map<string, V>, key: string, wasPresent: boolean): void => {
         if (!wasPresent) map.delete(key);
       };
@@ -6561,7 +6636,7 @@ export class RackSceneController {
     };
     let parent: THREE.Object3D;
     if (device.rail) {
-      // 导轨上多台器件共用 railGroup，只克隆属于模板的那一部分。
+      // 导轨器件：模板的 railGroup 里可能混有别的器件，只克隆属于模板的那一部分。
       clone = new THREE.Group();
       for (const child of [...sourceGroup.children]) {
         if (belongsTo(child, templateId)) clone.add(child.clone(true));
@@ -6574,7 +6649,16 @@ export class RackSceneController {
           `rail-clone-empty:${template.slug ?? ""}:${sourceGroup.children.length}:${tagged}`,
         );
       }
-      parent = sourceGroup;
+      // 第 70 轮：克隆体必须与模板**平级**，不能挂成模板的子节点。
+      // 旧实现 `parent = sourceGroup`（按「多台器件共用一个 railGroup」写的），
+      // 但 `buildRailObject()` 给**每台**导轨器件各建一个 railGroup —— 于是复制
+      // 出来的空开全成了首个空开的子节点，`tryApplyRailDelta()` 平移首个空开的
+      // railGroup 时它们被整组带着走（现象：改首个空开位置，其他空开跟着跑）。
+      // 这里继承模板的局部变换后挂到模板的父节点下。
+      parent = sourceGroup.parent ?? runtime.lodContent;
+      clone.position.copy(sourceGroup.position);
+      clone.quaternion.copy(sourceGroup.quaternion);
+      clone.scale.copy(sourceGroup.scale);
     } else {
       clone = sourceGroup.clone(true);
       parent = sourceGroup.parent ?? runtime.lodContent;
@@ -6598,6 +6682,10 @@ export class RackSceneController {
     // `?noLanPool=1` / `?noLabelAtlas=1` 两条回退路径还需要它。
     cloneMaterialsForDevice(clone);
     parent.add(clone);
+    // 第 70 轮：挂到新父节点后立刻刷新整条链的世界矩阵 —— 下面的
+    // `appendDeviceDetailBatches()` 要按 `group.updateMatrixWorld(true)` 算实例
+    // 矩阵，父链不刷新会用旧矩阵（导轨器件刚换父节点时最容易踩）。
+    clone.updateWorldMatrix(true, true);
     // 第 51 轮：克隆体里的实例化网格也要登记，否则越界守卫看不到它们。
     clone.traverse((object) => {
       if ((object as THREE.InstancedMesh).isInstancedMesh === true) {
@@ -7083,9 +7171,69 @@ export class RackSceneController {
     // 第 57 轮：模板已经合过批时克隆体里只剩交互件 / 标签，这里是 no-op；
     // 模板没合过批（例如整柜重建里的旧设备）时补上。
     this.appendDeviceDetailBatches(runtime, rack.id, device.id, false);
+    // 第 69 轮：模板的 `deviceMeshes` 若是**独立轮廓代理**（挂在 lodContent 下、
+    // 不在模型组里），`sourceGroup.clone(true)` 克隆出来的层级就是空的 ——
+    // `focusDevice()` / 选中描边都用 `Box3.setFromObject(deviceMeshes.get(id))`，
+    // 空盒会让聚焦直接失效（现象：复制已插板卡的板卡坞后，点副本里的板卡
+    // 选中了但镜头不动）。`appendDeviceDetailBatches` 的兜底只在 `batched > 0`
+    // 时才跑，克隆体继承的是模板**已经合空**的层级（batched === 0），这里补上。
+    proxyClone =
+      this.cloneTemplateOutlineProxy(
+        runtime,
+        device.id,
+        templateId,
+        deltaX,
+        deltaY,
+      ) ?? undefined;
     runtime.deviceSlots = collectDeviceInstanceSlots(runtime);
     this.syncIncrementalPools(runtime);
     return true;
+  }
+
+  /**
+   * 第 69 轮：给增量克隆出来、对象层级为空（包围盒为空）的设备补一个轮廓代理。
+   *
+   * 只在克隆体的 `deviceMeshes` 登记对象取不到任何几何时才动手；模板自己的
+   * 登记对象就是模型组时（`deviceMeshes === deviceModelGroups`）说明模板本来就
+   * 靠组里的真实 Mesh 出包围盒，克隆体已经继承，无需补。
+   *
+   * 返回新建的代理对象（没有需要补的返回 null），调用方负责在事务回滚时移除。
+   */
+  private cloneTemplateOutlineProxy(
+    runtime: RackRuntime,
+    deviceId: string,
+    templateId: string,
+    deltaX: number,
+    deltaY: number,
+  ): THREE.Object3D | null {
+    const entry = this.deviceMeshes.get(deviceId);
+    if (entry) {
+      entry.updateWorldMatrix(true, true);
+      if (!new THREE.Box3().setFromObject(entry).isEmpty()) return null;
+    }
+    const templateEntry = this.deviceMeshes.get(templateId);
+    if (!templateEntry) return null;
+    if (templateEntry === this.deviceModelGroups.get(templateId)) return null;
+    const source = templateEntry as THREE.Mesh;
+    if (source.isMesh !== true || !source.geometry) return null;
+    source.updateMatrix();
+    const proxy = new THREE.Mesh(source.geometry, source.material);
+    proxy.applyMatrix4(source.matrix);
+    proxy.position.x += deltaX;
+    proxy.position.y += deltaY;
+    proxy.castShadow = false;
+    proxy.receiveShadow = false;
+    // 代理不参与拾取：真正的点击目标在实例批里。
+    proxy.raycast = () => {};
+    proxy.layers.set(PROXY_IDLE_LAYER);
+    proxy.userData = {
+      rackId: runtime.id,
+      deviceId,
+      instanceOutlineProxy: true,
+    };
+    (source.parent ?? runtime.lodContent).add(proxy);
+    this.deviceMeshes.set(deviceId, proxy);
+    return proxy;
   }
 
   /** 读取实例矩阵副本，供模板槽位复制到新槽位。 */
@@ -7233,6 +7381,13 @@ export class RackSceneController {
     const group = this.deviceModelGroups.get(deviceId);
     group?.parent?.remove(group);
     this.deviceModelGroups.delete(deviceId);
+    // 第 69 轮：轮廓代理是**独立对象**（挂在 lodContent 下，不在模型组里），
+    // 只删 map 条目会把它留在场景图里成为孤儿。整柜重建时随 group 一起回收，
+    // 增量删除必须显式摘掉。
+    const outlineEntry = this.deviceMeshes.get(deviceId);
+    if (outlineEntry && outlineEntry !== group) {
+      outlineEntry.parent?.remove(outlineEntry);
+    }
     this.deviceMeshes.delete(deviceId);
     this.deviceFaces.delete(deviceId);
     const anchor = this.deviceAnchors.get(deviceId);
@@ -10500,9 +10655,12 @@ export class RackSceneController {
   }
 
   /**
-   * 双开门建模（HD 柜）。
-   * 前后各两扇，绕外侧铰链旋转；门把手带 userData.doorHandle 供拾取。
-   * 门默认关闭，点击把手开门，双击空白关门（动画在 animate 里插值）。
+   * 机柜门建模（单开门 / 双开门）。
+   * 前后各一扇（单开）或各两扇（双开），绕外侧铰链旋转；门把手带
+   * userData.doorHandle 供拾取。门默认关闭，点击把手开门，双击空白关门
+   * （动画在 animate 里插值）。
+   *
+   * `doorType` 为 undefined（老布局 / 未设置）时不画门。
    */
   private buildRackDoors(
     rack: RackSceneRack,
@@ -10514,7 +10672,15 @@ export class RackSceneController {
     exteriorMaterials: THREE.MeshStandardMaterial[],
   ): RackRuntime["doors"] {
     const doors: RackRuntime["doors"] = [];
-    if (rack.doorType !== "double") return doors;
+    if (rack.doorType !== "single" && rack.doorType !== "double") return doors;
+    /**
+     * 单开门：整幅一扇，铰链在右侧（+X），把手落在对侧。
+     * 双开门：左右各一扇，铰链都在外侧，把手落在中缝两侧。
+     * 门扇宽度与铰链侧是仅有的两处差异，其余零件（把手 / 百叶 / 散热孔）
+     * 都按门扇自身尺寸比例摆放，两种门共用同一套建模代码。
+     */
+    const single = rack.doorType === "single";
+    const signs: readonly (1 | -1)[] = single ? [1] : [-1, 1];
 
     // 柜体蓝 / 把手与百叶黑 / 散热孔白都是实物色，不随主题折算
     const doorMaterial = new THREE.MeshStandardMaterial({
@@ -10552,7 +10718,7 @@ export class RackSceneController {
     exteriorMaterials.push(doorMaterial);
     detailMaterials.push(blackMaterial, ventMaterial, slatMaterial);
 
-    const leafW = widthM / 2;
+    const leafW = single ? widthM : widthM / 2;
     // 门扇必须从柜底一直盖到柜顶（heightM）。此前用 0.98×heightM，
     // 顶部会留一条缝，从外面能直接看到柜内。
     const leafH = heightM;
@@ -10583,7 +10749,7 @@ export class RackSceneController {
        */
       const partZ = (protrusion: number, thickness: number): number =>
         surfZ + out * (protrusion - thickness / 2);
-      for (const sign of [-1, 1] as const) {
+      for (const sign of signs) {
         // 铰链在外侧：左扇铰链在 -width/2，右扇在 +width/2
         const pivot = new THREE.Group();
         pivot.position.set(sign * (widthM / 2), 0, face.z);
@@ -11360,8 +11526,16 @@ export class RackSceneController {
     return runtime.heightM / Math.max(visibleHeight, 0.001);
   }
 
-  /** 柜门两面都关着时，柜内构件对外不可见，可以整组隐藏 */
+  /**
+   * 柜门两面都关着时，柜内构件对外不可见，可以整组隐藏。
+   *
+   * **没有门的机柜必须返回 false**：`doorState` 里没有记录时旧实现直接当"关着"，
+   * 于是 `door_type` 为 undefined 的机柜（老布局 / 手动清空）柜内被整组隐藏，
+   * 用户看到的就是"一台空柜"。有没有门要看 `runtime.doors.length`。
+   */
   private areRackDoorsClosed(rackId: string): boolean {
+    const runtime = this.racks.find((r) => r.id === rackId);
+    if (!runtime || runtime.doors.length === 0) return false;
     const state = this.doorState.get(rackId);
     return !state || (!state.front && !state.rear);
   }
@@ -11768,13 +11942,61 @@ export class RackSceneController {
         ? ORTHO_CARD_FOCUS_DISTANCE_M
         : undefined;
     const face = this.deviceFaces.get(deviceId)?.face ?? "front";
+    let box = new THREE.Box3().setFromObject(mesh);
+    if (box.isEmpty()) {
+      // 第 69 轮：登记对象被合批合空（没有任何几何子节点）时退到实例槽位并集，
+      // 至少保证「点得中就推得近」。空盒时相机完全不动，是最容易被当成
+      // "聚焦坏了"的症状。
+      box = this.deviceInstanceBox(deviceId);
+      if (box.isEmpty()) return;
+    }
     this.frameBox(
-      new THREE.Box3().setFromObject(mesh),
+      box,
       FRAME_FILL_DEVICE,
       false,
       this.faceViewDirection(face),
       minDistance,
     );
+  }
+
+  /**
+   * 第 69 轮：按设备占用的实例槽位算并集包围盒（兜底用）。
+   *
+   * `deviceMeshes` 同时服务「选中描边」和「聚焦取景」，合批后经常只剩一个
+   * 轮廓代理甚至空层级；这里直接读实例批里该设备占的槽位，取它们的并集。
+   */
+  private deviceInstanceBox(deviceId: string): THREE.Box3 {
+    const box = new THREE.Box3();
+    const rackId = this.deviceFaces.get(deviceId)?.rackId;
+    const runtime =
+      this.racks.find((candidate) => candidate.id === rackId) ?? this.racks[0];
+    if (!runtime) return box;
+    const world = new THREE.Matrix4();
+    const instance = new THREE.Matrix4();
+    const part = new THREE.Box3();
+    const add = (mesh: THREE.InstancedMesh, index: number): void => {
+      if (index < 0 || index >= mesh.instanceMatrix.count) return;
+      const geometry = mesh.geometry;
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const bounds = geometry.boundingBox;
+      if (!bounds || bounds.isEmpty()) return;
+      mesh.updateWorldMatrix(true, false);
+      mesh.getMatrixAt(index, instance);
+      world.multiplyMatrices(mesh.matrixWorld, instance);
+      box.union(part.copy(bounds).applyMatrix4(world));
+    };
+    const slots = runtime.deviceSlots.get(deviceId);
+    if (slots) {
+      for (const list of [slots.detail, slots.shell]) {
+        for (const slot of list) add(slot.mesh, slot.index);
+      }
+    }
+    for (const batch of runtime.shellBatches) {
+      for (const item of batch.instances) {
+        if (item.deviceId === deviceId) add(batch.mesh, item.index);
+      }
+    }
+    return box;
   }
 
   /**
@@ -13723,6 +13945,17 @@ export class RackSceneController {
     }
     this.sceneCache.clear();
     this.clearRacks(true);
+    // 第 67 轮：预编译用的临时 runtime 只在 viewer 生命周期结束时回收
+    // （运行期必须留着，否则管线缓存的 usedTimes 归零会被销毁）。
+    if (this.prewarmRuntime) {
+      this.disposeRuntimes(
+        [this.prewarmRuntime],
+        this.prewarmRack?.devices.map((device) => device.id) ?? [],
+        [this.prewarmRuntime.id],
+        true,
+      );
+      this.prewarmRuntime = null;
+    }
     // viewer 销毁时旧资源已不可能再被节点缓存引用，强制回收队列。
     this.flushGpuReleases(true);
     // viewer 生命周期结束才真正释放投影实体表；普通布局变化不再重置 eid。

@@ -120,6 +120,31 @@ export const ALLOWED_RACK_WIDTHS: readonly number[] = [10, 19, 21, 23] as const;
 export const DEFAULT_RACK_DEPTH_MM = 1000;
 
 /**
+ * HD 机柜的标准参数。
+ *
+ * 单一真相源：新建机柜（`createDefaultRack` 遇到 `form_factor === "hd"`）与
+ * 编辑面板「机柜形式切到 HD」（`EditPanelRack.handleFormFactorChange`）都从这里取。
+ *
+ * 以前这两处各写各的 —— 新建只带深度、切形态带全套 —— 于是"初次创建的 HD 机柜"
+ * 和"切到别的形态再切回 HD"得到的机柜不是同一个东西（缺 width_mm / height_mm /
+ * 双开门，3D 里 U 高度和门都不一样）。
+ *
+ * 数值取自 `static/templates/hd-demo.rackula.yaml` 的真实机柜定义。
+ */
+export const HD_RACK_DEFAULTS = {
+  /** 74U —— HD 柜的标准高度。 */
+  height: 74,
+  /** 815mm 宽（比 19" 的 482.6mm 宽，HD 柜是宽柜）。 */
+  width_mm: 815,
+  /** 2200mm 高 —— 配合 74U 得到自定义单位高度（≈29.73mm/U）。 */
+  height_mm: 2200,
+  /** 753mm 内部深度。 */
+  depth_mm: 753,
+  /** HD 柜前后都是双开门。 */
+  door_type: "double" as const,
+};
+
+/**
  * Default base weight of an empty rack, in kilograms.
  */
 export const DEFAULT_RACK_BASE_WEIGHT = 0;

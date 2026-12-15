@@ -678,7 +678,13 @@ export const TEXT: Record<string, string> = {
   "4-post cabinet": "4 柱机柜",
   "Wall mount": "壁挂",
   "Open frame": "开放式机架",
+  "HD cabinet": "HD 机柜",
   '19" (Standard)': "19 英寸（标准）",
+
+  // ---------------------------------------------------------------- 机柜门
+  "Door type": "门类型",
+  "Single door": "单开门",
+  "Double door": "双开门",
 
   // ---------------------------------------------------------------- Rack3D 扩展
   "3D Rack View": "3D 机柜视图",

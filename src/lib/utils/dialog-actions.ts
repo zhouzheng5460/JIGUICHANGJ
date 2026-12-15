@@ -12,9 +12,17 @@ import { handleFitAll } from "$lib/utils/app-actions";
 import { layoutDebug } from "$lib/utils/debug";
 // Rack3D 扩展：新建机柜的默认名按当前语言生成
 import { defaultRackName } from "$lib/i18n/default-names";
+import type { FormFactor } from "$lib/types";
 
-/** Stage-1 default height for a directly-created rack (#2732). */
-const NEW_RACK_DEFAULT_HEIGHT = 24;
+/**
+ * 新建机柜的默认高度与形态（#2732）。
+ *
+ * 默认建的是 **HD 机柜**：HD 柜是用户的真实机柜标准（74U、19"、内部深度
+ * 753mm，见 `static/templates/hd-demo.rackula.yaml`）。旧默认是 24U 的
+ * `4-post-cabinet`——那只是通用占位柜，用户每次建完都要手动改形态和高度。
+ */
+const NEW_RACK_DEFAULT_HEIGHT = 74;
+const NEW_RACK_DEFAULT_FORM_FACTOR: FormFactor = "hd";
 
 /**
  * Resolve the name for a newly-created default rack, appending the lowest
@@ -73,7 +81,7 @@ export function handleNewRack(): void {
     name,
     NEW_RACK_DEFAULT_HEIGHT,
     undefined,
-    undefined,
+    NEW_RACK_DEFAULT_FORM_FACTOR,
     undefined,
     undefined,
     {

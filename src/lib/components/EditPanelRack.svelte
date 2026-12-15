@@ -27,6 +27,7 @@
     RACK_DEPTH_PRESETS_MM,
     DEFAULT_RACK_DEPTH_MM,
     DEFAULT_RACK_BASE_WEIGHT,
+    HD_RACK_DEFAULTS,
   } from "$lib/types/constants";
   import { rackWidthMm } from "$lib/three/rack-dimensions";
   import type {
@@ -287,15 +288,9 @@
     const value = (event.target as HTMLSelectElement).value as FormFactor;
     layoutStore.updateRack(selectedRack.id, {
       form_factor: value,
-      ...(value === "hd"
-        ? {
-            height: 74,
-            width_mm: 815,
-            height_mm: 2200,
-            depth_mm: 753,
-            door_type: "double" as const,
-          }
-        : {}),
+      // 与 `createDefaultRack` 共用同一个常量，保证"新建 HD 柜"与
+      // "切形态到 HD"得到完全一致的机柜。
+      ...(value === "hd" ? { ...HD_RACK_DEFAULTS } : {}),
     });
   }
 
