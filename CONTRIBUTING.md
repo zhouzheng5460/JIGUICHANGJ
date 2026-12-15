@@ -1,6 +1,8 @@
-# Contributing to Rackula
+# 开发协作说明
 
-Thanks for contributing to Rackula.
+> **注意：** 本项目为闭源专有软件，不接受外部贡献或 Pull Request。以下内容仅用于项目内部协作流程。
+
+感谢参与本项目的内部协作。
 
 ## AI-Assisted Development
 
@@ -148,7 +150,7 @@ Do NOT use Svelte 4 stores (`writable`, `readable`, `derived` from `svelte/store
 
 ## Certifying Your Contributions
 
-Rackula uses the [Developer Certificate of Origin](https://developercertificate.org/) (DCO) rather than a Contributor Licence Agreement (CLA). The DCO is a lightweight, one-line certification that you have the right to submit your contribution under the project's MIT licence. There is no paperwork and no copyright assignment: you keep the copyright to your work.
+本项目为闭源专有项目，不再采用 MIT 许可证，也不接受外部贡献。内部协作仍建议对重要提交使用 `Co-authored-by` 标注 AI 辅助情况；项目不引入 CLA，也不发生版权转让，代码版权归权利人所有。
 
 To certify a contribution, sign off your commits with the `-s` flag:
 

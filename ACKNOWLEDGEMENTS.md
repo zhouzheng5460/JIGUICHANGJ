@@ -1,5 +1,7 @@
 # Acknowledgements
 
+本项目自身为闭源专有软件（见 `LICENSE`），非 MIT 授权。以下仅记录上游与第三方组件的许可证及署名义务，相关组件仍按其各自许可证条款执行。
+
 Rackula exists because of many open-source projects, communities, and contributors. This document recognizes those whose work made this project possible.
 
 ---

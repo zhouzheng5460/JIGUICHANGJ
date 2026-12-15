@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Calendar Versioning](https://calver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- README 项目描述改为中文，版本与许可证徽章更新为当前版本和专有许可
+- 项目许可证由 MIT 改为专有「保留所有权利」（`LICENSE`），包元数据标记为 `UNLICENSED`
+- 同步更新贡献说明、交接文档与第三方致谢中的许可表述
+
 ## [26.12.0] - 2026-12-15
 
 ### 机柜 3D 配置器 · 高保真模型与性能专项版本
