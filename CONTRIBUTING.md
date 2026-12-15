@@ -6,7 +6,7 @@
 
 ## AI-Assisted Development
 
-Rackula is built largely with [Claude Code](https://claude.com/claude-code), but it is not an AI-exclusive project. Human and AI-assisted contributions are equally welcome.
+本项目主要使用 [Claude Code](https://claude.com/claude-code) 辅助开发，但并非只接受 AI 贡献；内部人工与 AI 辅助贡献一视同仁。
 
 - Read `CLAUDE.md` for how Claude Code is used with this project.
 - Planning and design docs live in `docs/` (start with `docs/ARCHITECTURE.md`).
@@ -26,8 +26,8 @@ Skip attribution for trivial assists: autocomplete, formatting, variable names, 
 2. **Clone and Install**
 
    ```bash
-   git clone https://github.com/RackulaLives/Rackula.git
-   cd Rackula
+   git clone https://github.com/zhouzheng5460/JIGUICHANGJ.git
+   cd JIGUICHANGJ
    npm install
    ```
 
@@ -48,7 +48,7 @@ This project uses automated code formatting and linting:
 
 Pre-commit hooks automatically format staged files with Prettier.
 
-Before pushing, run `npm run format` and verify with `npm run format:check` (the exact `prettier --check .` gate CI runs). First make sure your installed Prettier matches `package-lock.json`: run `npm ci` if you are unsure, or if you work in a git worktree that reuses a stale root `node_modules`. Prettier reformats differently between versions, so a stale local Prettier can pass locally yet leave drift that the `rackula-format-bot` reformats on your PR, which re-runs CI. A branch that passes `npm run format:check` under the locked Prettier version never triggers the bot.
+Before pushing, run `npm run format` and verify with `npm run format:check` (the exact `prettier --check .` gate CI runs). First make sure your installed Prettier matches `package-lock.json`: run `npm ci` if you are unsure, or if you work in a git worktree that reuses a stale root `node_modules`. Prettier reformats differently between versions, so a stale local Prettier can pass locally yet leave drift that 格式机器人会在你的 PR 上重新格式化, which re-runs CI. A branch that passes `npm run format:check` under the locked Prettier version never triggers the bot.
 
 ```bash
 # Run linting

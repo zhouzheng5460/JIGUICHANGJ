@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - README 项目描述改为中文，版本与许可证徽章更新为当前版本和专有许可
+- 移除 README 中的上游品牌标识、演示配图与相关引用说明，同步清理对外文档中的上游名称
 - 项目许可证由 MIT 改为专有「保留所有权利」（`LICENSE`），包元数据标记为 `UNLICENSED`
 - 同步更新贡献说明、交接文档与第三方致谢中的许可表述
 

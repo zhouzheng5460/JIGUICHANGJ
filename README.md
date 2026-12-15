@@ -1,15 +1,6 @@
-<p align="center">
-  <a href="https://github.com/zhouzheng5460/JIGUICHANGJ">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="assets/Rackula-lockup-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset="assets/Rackula-lockup-light.svg">
-      <img src="assets/Rackula-lockup-dark.svg" alt="Rackula" width="420">
-    </picture>
-  </a>
-</p>
+<h1 align="center">机柜 3D 配置器</h1>
 
 <p align="center">
-  <strong>机柜 3D 配置器</strong><br>
   拖拽式机柜布局设计与三维可视化：把机柜、设备和板卡放进同一个可交互的场景里。
 </p>
 
@@ -19,14 +10,6 @@
   <a href="docs/deployment/SELF-HOSTING.md"><img src="https://img.shields.io/badge/self--host-Docker-50fa7b?style=for-the-badge&labelColor=44475a&logo=docker&logoColor=white" alt="自托管"></a>
   <img src="https://img.shields.io/badge/versioning-CalVer-ff79c6?style=for-the-badge&labelColor=44475a" alt="版本规则">
   <a href="https://github.com/zhouzheng5460/JIGUICHANGJ/actions/workflows/test.yml"><img src="https://img.shields.io/github/actions/workflow/status/zhouzheng5460/JIGUICHANGJ/test.yml?style=for-the-badge&labelColor=44475a" alt="CI"></a>
-</p>
-
-<p align="center">
-  <img src="assets/Rackula-hero-drac.gif" alt="Rackula 演示" width="500">
-</p>
-
-<p align="center">
-  <img src="assets/screenshot-dracs-rack.png" alt="Rackula 机柜布局示例" width="500">
 </p>
 
 ---
@@ -63,15 +46,11 @@
 
 ## 机柜单位说明
 
-机柜以 U（rack unit）为单位衡量。1U 等于 1.75 英寸的垂直空间，常见的全高机柜为 42U。Rackula 按整 U 建模：设备占据整数个 U，并在整 U 边界安装，与 EIA-310 标准中导轨固定设备的方式一致。如果某设备位于 U5，它就是真的在 U5，而不是悬浮在上方半个单位处。
+机柜以 U（rack unit）为单位衡量。1U 等于 1.75 英寸的垂直空间，常见的全高机柜为 42U。本配置器按整 U 建模：设备占据整数个 U，并在整 U 边界安装，与 EIA-310 标准中导轨固定设备的方式一致。如果某设备位于 U5，它就是真的在 U5，而不是悬浮在上方半个单位处。
 
 小于 1U 的设备（例如半高支架或并排的半宽设备）不会直接固定到导轨上，而是安装在占用 1U 的承载架（支架、托盘或搁板）里。承载架固定到导轨，小设备再固定到承载架。
 
 ## 快速开始
-
-### 在线体验
-
-**[count.racku.la](https://count.racku.la)** 是上游 Rackula 社区演示站点，无需注册即可使用。本项目为闭源专有分支，正式部署请使用下方自托管方式。
 
 ### 使用 Docker 自托管
 

@@ -2,7 +2,7 @@
 
 本项目自身为闭源专有软件（见 `LICENSE`），非 MIT 授权。以下仅记录上游与第三方组件的许可证及署名义务，相关组件仍按其各自许可证条款执行。
 
-Rackula exists because of many open-source projects, communities, and contributors. This document recognizes those whose work made this project possible.
+本项目受益于众多开源项目、社区与贡献者。本文用于记录这些让项目成为可能的工作。
 
 ---
 
@@ -14,7 +14,7 @@ These projects are credited as required or strongly encouraged by their licenses
 
 **Project:** [netbox-community/devicetype-library](https://github.com/netbox-community/devicetype-library) **License:** [Creative Commons Zero v1.0 Universal (CC0)](https://creativecommons.org/publicdomain/zero/1.0/)
 
-The NetBox devicetype-library provides the device type definitions that power Rackula's device library. This community-maintained collection contains hundreds of device definitions from manufacturers worldwide.
+NetBox devicetype-library 提供了本配置器设备库所使用的设备类型定义。这个社区维护的库包含来自全球厂商的数百种设备定义。
 
 While CC0 requires no attribution, we credit the NetBox community for their extensive work maintaining this invaluable resource.
 
@@ -22,7 +22,7 @@ While CC0 requires no attribution, we credit the NetBox community for their exte
 
 **Project:** [Dracula Theme](https://draculatheme.com/) **License:** [MIT](https://github.com/dracula/dracula-theme/blob/main/LICENSE)
 
-Rackula's visual design draws heavily from the Dracula color palette. The signature purples, pinks, and cyans that define Rackula's aesthetic come directly from Dracula's carefully crafted color scheme. Even our mascot name pays homage to this excellent theme.
+本项目的视觉设计大量借鉴 Dracula 配色。标志性的紫、粉、青色来自 Dracula 精心设计的配色方案。
 
 ---
 
@@ -34,11 +34,11 @@ These projects and communities don't require attribution, but we're grateful for
 
 **Project:** [vastoholic/draw-io](https://github.com/vastoholic/draw-io)
 
-Many device images in Rackula come from vastoholic's Draw.io shape library. This collection of rack device SVGs saved countless hours of image work. Per the repository README, these files are "freely shareable to anyone who wishes to use them in any project" with no attribution required—but we appreciate the contribution nonetheless.
+本项目中的许多设备图片来自 vastoholic 的 Draw.io 图形库。 This collection of rack device SVGs saved countless hours of image work. Per the repository README, these files are "freely shareable to anyone who wishes to use them in any project" with no attribution required—but we appreciate the contribution nonetheless.
 
 ### Core Dependencies
 
-These open-source libraries make Rackula work:
+以下开源库支撑了本项目的运行：
 
 | Package | Purpose | License |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ Contributors who made merged pull requests in each release. For the full contrib
 
 ## AI Development
 
-Rackula was built with AI-assisted development using [Claude](https://claude.ai/) by Anthropic. Commits with substantial AI contributions are marked with `Co-authored-by` tags.
+本项目在开发中使用 Anthropic 的 [Claude](https://claude.ai/) 进行 AI 辅助。 Commits with substantial AI contributions are marked with `Co-authored-by` tags.
 
 We recognize the nuanced nature of AI development tools—they're trained on the collective work of developers worldwide, including many in the communities acknowledged above. We're grateful both for the tool and for the broader ecosystem of shared knowledge that makes it possible.
 
