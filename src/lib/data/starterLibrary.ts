@@ -19,6 +19,7 @@ import type {
   SubdeviceRole,
 } from "$lib/types";
 import { CATEGORY_COLOURS } from "$lib/types/constants";
+import { findBoardCardType } from "$lib/telemetry/hd-lights";
 
 interface StarterDeviceSpec {
   slug: string;
@@ -34,6 +35,10 @@ interface StarterDeviceSpec {
   subdevice_role?: SubdeviceRole;
   /** Network interface templates, for port-bearing devices (switches, patch panels) */
   interfaces?: InterfaceTemplate[];
+  /** Free-form metadata carried into DeviceType (e.g. HD board card LED count) */
+  custom_fields?: Record<string, unknown>;
+  /** Default body colour (HD devices use fixed real-world colours) */
+  colour?: string;
 }
 
 /**
@@ -806,6 +811,174 @@ const STARTER_DEVICES: StarterDeviceSpec[] = [
     is_full_depth: false,
     slot_width: 1,
   },
+
+  // ---- HD 机柜布局架（6U / 12U × 三种挂载类型） ----
+  // rail = 横向滑轨（空开/电源，绝对横向对齐）
+  // bay  = 板卡坞（仅接受板卡）—— 只有 12U 一种，没有矮的板卡坞
+  // blank = 空板（空开可随意放置）
+  ...([6, 12] as const).flatMap((u) =>
+    (["rail", "bay", "blank"] as const)
+      // 板卡坞固定 12U：6U 板卡坞不存在，板卡宽度也就恒定为「坞宽 ÷ 12」。
+      .filter((kind) => !(kind === "bay" && u === 6))
+      .map((kind) => {
+        // bay   = 12 vertical card slots side by side (01..12), each full-height.
+        // rail  = 导轨：只有 1 个整幅槽位，能放多少器件由模块**实际宽度**决定
+        //         （见 utils/hd-rail.ts 的 flex 排布），不再按格子数切分。
+        // blank = 8 columns (free placement, grid gives alignment + equal spacing).
+        const colCount = kind === "bay" ? 12 : kind === "rail" ? 1 : 8;
+      return {
+        slug: `hd-frame-${u}u-${kind}`,
+        model: `HD ${u}U ${kind === "rail" ? "导轨架" : kind === "bay" ? "板卡坞" : "空板"}`,
+        u_height: u,
+        category: "shelf" as const,
+        subdevice_role: "parent" as const,
+        is_full_depth: false,
+        slots: Array.from({ length: colCount }, (_, i) => ({
+          id: `slot-${i + 1}`,
+          name: `${kind === "bay" ? "板卡槽" : "安装位"} ${i + 1}`,
+          // All HD frames use one row of columns; colAtX() resolves the drop.
+          position: { row: 0, col: i },
+          // height_units=1 means "full frame height" in ContainerSlots.
+          height_units: 1,
+          width_fraction: 1 / colCount,
+          mountKind: kind,
+          // 板卡坞只接受板卡；滑轨/空板接受电源与空开
+          accepts:
+            kind === "bay"
+              ? (["other"] as DeviceCategory[])
+              : (["power", "other"] as DeviceCategory[]),
+        })),
+      };
+    }),
+  ),
+
+  // ---- HD 导轨器件（尺寸取自参考模型图，单位 mm）----
+  // 空开 = Schneider iC65N C25A（宽 35.9 × 高 97.9）
+  // 电源 = QUINT POWER 单个（宽 40.0 × 高 130.0），大电源 = 宽 132.2 × 高 160.4
+  // heat=hot 的器件会自动带最小散热间隙，相邻器件自动避让。
+  {
+    slug: "hd-breaker",
+    model: "空开",
+    u_height: 1,
+    category: "other" as const,
+    subdevice_role: "child" as const,
+    is_full_depth: false,
+    colour: "#e8eaee",
+    custom_fields: {
+      allowRailMount: true,
+      // 空开支持「合闸 / 分闸」状态注入，默认 on=true（3D 拨杆朝上）。
+      simCapability: "switch",
+      rail: { wMM: 35.9, hMM: 97.9, dMM: 62, heat: "normal", minClearanceMM: 0 },
+    },
+  },
+  {
+    slug: "hd-psu",
+    model: "电源",
+    u_height: 1,
+    category: "power" as const,
+    subdevice_role: "child" as const,
+    is_full_depth: false,
+    colour: "#23272e",
+    custom_fields: {
+      allowRailMount: true,
+      rail: { wMM: 40, hMM: 130, dMM: 110, heat: "hot", minClearanceMM: 9 },
+    },
+  },
+  {
+    slug: "hd-psu-large",
+    model: "大电源",
+    u_height: 1,
+    category: "power" as const,
+    subdevice_role: "child" as const,
+    is_full_depth: false,
+    colour: "#23272e",
+    custom_fields: {
+      allowRailMount: true,
+      rail: { wMM: 132.2, hMM: 160.4, dMM: 130, heat: "hot", minClearanceMM: 9 },
+    },
+  },
+  // ---- 导轨两端占位模块（参考图：一排空开左右各一个接线/末端块）----
+  // railRole 让落点自动吸附到导轨的最左 / 最右，不参与中间 flex 排序。
+  {
+    slug: "hd-rail-first",
+    model: "首个模块",
+    u_height: 1,
+    category: "other" as const,
+    subdevice_role: "child" as const,
+    is_full_depth: false,
+    colour: "#4b515a",
+    custom_fields: {
+      allowRailMount: true,
+      railRole: "first",
+      rail: { wMM: 35.9, hMM: 97.9, dMM: 62, heat: "normal", minClearanceMM: 0 },
+    },
+  },
+  {
+    slug: "hd-rail-last",
+    model: "末尾模块",
+    u_height: 1,
+    category: "other" as const,
+    subdevice_role: "child" as const,
+    is_full_depth: false,
+    colour: "#4b515a",
+    custom_fields: {
+      allowRailMount: true,
+      railRole: "last",
+      rail: { wMM: 35.9, hMM: 97.9, dMM: 62, heat: "normal", minClearanceMM: 0 },
+    },
+  },
+
+  // ---- HD 机柜内部设备（参考图 14-16 的机柜内部布局） ----
+  // 顶部 2 行接线端子排（白色端子 + 黑色模块）、1 行 4 个绿色 PCB 模块、1 行黑色设备；
+  // 下部 3 个板卡坞由上面的 hd-frame-12u-bay 组成，之间留 2U 生成横梁。
+  {
+    slug: "hd-terminal",
+    model: "HD 接线端子排",
+    u_height: 4,
+    category: "shelf" as const,
+    is_full_depth: false,
+    custom_fields: { hdUnit: "terminal" },
+  },
+  {
+    slug: "hd-pcb-module",
+    model: "HD PCB 模块",
+    u_height: 3,
+    category: "shelf" as const,
+    is_full_depth: false,
+    custom_fields: { hdUnit: "pcb" },
+  },
+  {
+    slug: "hd-black-unit",
+    model: "HD 黑色设备",
+    u_height: 3,
+    category: "shelf" as const,
+    is_full_depth: false,
+    custom_fields: { hdUnit: "black" },
+  },
+
+  // ---- HD 板卡坞用板卡（6 种，按参考图的灯标签统计） ----
+  ...([
+    ["hd-card-16ch", "16 通道板卡", 18],
+    ["hd-card-10ch", "10 通道板卡", 12],
+    ["hd-card-network", "网络板卡", 6],
+    ["hd-card-comm-a", "通信板卡 A", 7],
+    ["hd-card-comm-b", "通信板卡 B (TRXC)", 7],
+    ["hd-card-analog", "模拟量板卡", 2],
+  ] as const).map(([slug, model, lightCount]) => ({
+    slug,
+    model,
+    u_height: 2,
+    // 不同型号板卡用不同默认色，避免整柜板卡看起来是同一个色块。
+    colour: findBoardCardType(slug)?.colour ?? CATEGORY_COLOURS.other,
+    category: "other" as const,
+    subdevice_role: "child" as const,
+    is_full_depth: false,
+    custom_fields: {
+      hdLightCount: lightCount,
+      // 板卡支持「插入 / 拔出」状态注入，默认 removed=false。
+      simCapability: "insertion",
+    },
+  })),
 ];
 
 // Cache the transformed library
@@ -823,11 +996,14 @@ export function getStarterLibrary(): DeviceType[] {
       u_height: spec.u_height,
       is_full_depth: spec.is_full_depth,
       slot_width: spec.slot_width ?? 2,
-      colour: CATEGORY_COLOURS[spec.category],
+      colour: spec.colour ?? CATEGORY_COLOURS[spec.category],
       category: spec.category,
       slots: spec.slots,
       subdevice_role: spec.subdevice_role,
       interfaces: spec.interfaces,
+      // HD board cards carry their LED count here — without this mapping the
+      // 3D viewer never sees hdLightCount and renders no per-card light array.
+      custom_fields: spec.custom_fields,
     }));
   }
   return cachedStarterLibrary;

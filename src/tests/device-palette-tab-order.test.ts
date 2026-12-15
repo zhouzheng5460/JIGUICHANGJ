@@ -12,6 +12,12 @@ import { resetUIStore } from "$lib/stores/ui.svelte";
 import { resetToastStore } from "$lib/stores/toast.svelte";
 
 describe("device palette tab order", () => {
+  // The full device library mounts ~430 rows across 44 category/brand sections
+  // (jsdom: ~4-6s per case even standalone). Under the full suite's parallel
+  // load that crosses the 10s default testTimeout, so these carry an explicit
+  // budget like the other palette suites do.
+  const PALETTE_RENDER_TIMEOUT = 60000;
+
   beforeEach(() => {
     resetLayoutStore();
     resetUIStore();
@@ -53,7 +59,7 @@ describe("device palette tab order", () => {
     // Collapse again: inert (and the focus block) returns.
     await user.click(screen.getByRole("button", { name: /^Zima/ }));
     expect(content).toHaveAttribute("inert");
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 
   it("roving tabindex keeps exactly one row tabbable, and ArrowDown moves it", async () => {
     const user = userEvent.setup();
@@ -78,7 +84,7 @@ describe("device palette tab order", () => {
     expect(tabbable()).toHaveLength(1);
     expect(tabbable()[0]).toBe(rows[1]);
     expect(rows[1]).toHaveFocus();
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 
   it("roving tabindex keeps exactly one row tabbable, and ArrowUp moves it", async () => {
     const user = userEvent.setup();
@@ -103,7 +109,7 @@ describe("device palette tab order", () => {
     expect(tabbable()).toHaveLength(1);
     expect(tabbable()[0]).toBe(rows[0]);
     expect(rows[0]).toHaveFocus();
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 
   it("roving tabindex keeps exactly one row tabbable, and Home moves it to the first row", async () => {
     const user = userEvent.setup();
@@ -129,7 +135,7 @@ describe("device palette tab order", () => {
     expect(tabbable()).toHaveLength(1);
     expect(tabbable()[0]).toBe(rows[0]);
     expect(rows[0]).toHaveFocus();
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 
   it("roving tabindex keeps exactly one row tabbable, and End moves it to the last row", async () => {
     const user = userEvent.setup();
@@ -155,7 +161,7 @@ describe("device palette tab order", () => {
     expect(tabbable()).toHaveLength(1);
     expect(tabbable()[0]).toBe(lastRow);
     expect(lastRow).toHaveFocus();
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 
   // #3015: the roving anchor is the first mounted row, not a fixed absolute
   // index. In a virtualized long list the index-0 anchor row unmounts when the
@@ -193,5 +199,5 @@ describe("device palette tab order", () => {
     // Re-anchored: the new first mounted row is the single tab stop, so tabbing
     // into the list still lands and the keyboard user is never stranded.
     verifySingleTabStop();
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 });

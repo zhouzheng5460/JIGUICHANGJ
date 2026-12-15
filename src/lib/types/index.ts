@@ -60,7 +60,12 @@ export type WeightUnit = "kg" | "lb";
  * Rack form factor types (NetBox-compatible)
  */
 export type FormFactor =
-  "2-post" | "4-post" | "4-post-cabinet" | "wall-mount" | "open-frame";
+  | "2-post"
+  | "4-post"
+  | "4-post-cabinet"
+  | "wall-mount"
+  | "open-frame"
+  | "hd";
 
 /**
  * Display mode for devices in rack visualization
@@ -360,6 +365,8 @@ export interface Slot {
   height_units?: number;
   /** Categories of devices this slot accepts (empty = accepts all) */
   accepts?: DeviceCategory[];
+  /** HD layout frame mount kind: rail=横滑轨, bay=板卡坞, blank=空板 */
+  mountKind?: "rail" | "bay" | "blank";
 }
 
 // =============================================================================
@@ -624,8 +631,14 @@ export interface Rack {
   name: string;
   /** Height in rack units (1-100U) */
   height: number;
-  /** Width in inches (10, 19, or 23) */
+  /** Legacy nominal width in inches. Kept for backward compatibility; use width_mm for geometry. */
   width: 10 | 19 | 21 | 23;
+  /** Authoritative physical width in mm. When set, overrides `width` everywhere. */
+  width_mm?: number;
+  /** Authoritative physical height in mm. With height=74U this yields a custom unit height. */
+  height_mm?: number;
+  /** Door configuration: single-leaf or double-leaf (HD cabinets are double on both faces). */
+  door_type?: "single" | "double";
   /** Descending units - if true, U1 is at top (default: false) */
   desc_units: boolean;
   /** Show rear view on canvas (default: true) */

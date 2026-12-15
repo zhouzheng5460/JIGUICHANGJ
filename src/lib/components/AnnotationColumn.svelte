@@ -21,6 +21,8 @@
   } from "$lib/constants/layout";
   import { toHumanUnits } from "$lib/utils/position";
   import { effectiveFace } from "$lib/utils/effective-face";
+  import { HD_BAY_HEADER_RATIO } from "$lib/utils/hd-card";
+  import { isRailFrameType, railXStartOf } from "$lib/utils/hd-rail";
 
   interface Props {
     rack: RackType;
@@ -30,6 +32,15 @@
     width?: number;
     /** Filter to show only front or rear mounted devices */
     faceFilter?: "front" | "rear";
+  }
+
+  interface AnnotationEntry {
+    id: string;
+    value: string;
+    y: number;
+    isEmpty: boolean;
+    /** 容器子设备 / 空槽的标注，缩进显示，与设备本体标注区分。 */
+    isChild?: boolean;
   }
 
   let {
@@ -113,21 +124,112 @@
       : rack.devices,
   );
 
-  // Get annotations for filtered devices
-  const annotations = $derived(
-    filteredDevices.map((device) => {
+  /**
+   * HD 容器架（板卡坞 / 导轨架）的子设备标注统一排在左侧标注列：
+   * - 容器本身的名字落在标题带高度；
+   * - 板卡坞每个 bay 槽一位，自上而下排满坞体高度，空槽显示「未插入」；
+   * - 导轨架没有离散槽位，按实际毫米坐标从左到右排序后自上而下均分显示。
+   * 标签只显示设备名/字段值，不叠加开/关、插入/拔出等状态；状态由交互按钮与
+   * 设备本体表达。标签不再画在布局卡片底部，避免和板卡本体抢空间。
+   */
+  const annotations = $derived.by(() => {
+    const entries: AnnotationEntry[] = [];
+
+    /** 子设备标注文本：字段值 → 名称兜底。 */
+    const labelForChild = (child: PlacedDevice): string => {
+      const childType = deviceTypeMap.get(child.device_type);
+      const text = getAnnotationValue(child, childType, annotationField);
+      if (text) return text;
+      return (
+        child.name ??
+        childType?.model ??
+        childType?.slug ??
+        child.device_type
+      );
+    };
+
+    for (const device of filteredDevices) {
+      // 容器子设备已由父容器在标题带下方逐项列出；这里跳过，避免同一张卡
+      // 既出现在槽位清单里、又作为顶层设备重复出现一次。
+      if (device.container_id) continue;
+
       const deviceType = deviceTypeMap.get(device.device_type);
       const uHeight = deviceType?.u_height ?? 1;
       const value = getAnnotationValue(device, deviceType, annotationField);
       const y = getAnnotationY(device.position, uHeight);
-      return {
+      const baySlots = (deviceType?.slots ?? []).filter(
+        (slot) => slot.mountKind === "bay",
+      );
+      const isRail = isRailFrameType(deviceType);
+      const containerHeight = uHeight * U_HEIGHT_PX;
+      const containerTop = y - containerHeight / 2;
+
+      if (baySlots.length === 0 && !isRail) {
+        entries.push({
+          id: device.id,
+          value: value || "—",
+          y,
+          isEmpty: !value,
+        });
+        continue;
+      }
+
+      // 与 2D 标题带保持一致：容器名在标题带，子设备名在标题带下方。
+      const headerH = isRail
+        ? Math.max(8, Math.min(15, containerHeight * 0.16))
+        : Math.min(16, Math.max(10, containerHeight * HD_BAY_HEADER_RATIO));
+      entries.push({
         id: device.id,
-        value: value || "—", // Em-dash for empty values
-        y,
+        value: value || "—",
+        y: containerTop + headerH / 2,
         isEmpty: !value,
-      };
-    }),
-  );
+      });
+
+      if (isRail) {
+        // 导轨：真空位不生成标注；只列 2D 中真实存在的子设备。
+        const children = rack.devices
+          .filter((d) => d.container_id === device.id)
+          .slice()
+          .sort((a, b) => {
+            const ax = railXStartOf(a) ?? Number.MAX_SAFE_INTEGER;
+            const bx = railXStartOf(b) ?? Number.MAX_SAFE_INTEGER;
+            return ax - bx || a.position - b.position;
+          });
+        children.forEach((child, index) => {
+          entries.push({
+            id: `${device.id}:rail:${child.id}`,
+            value: labelForChild(child),
+            y:
+              containerTop +
+              headerH +
+              ((index + 0.5) * (containerHeight - headerH)) /
+                Math.max(1, children.length),
+            isEmpty: false,
+            isChild: true,
+          });
+        });
+        continue;
+      }
+
+      baySlots.forEach((slot, index) => {
+        const child = rack.devices.find(
+          (d) => d.container_id === device.id && d.slot_id === slot.id,
+        );
+        entries.push({
+          id: `${device.id}:${slot.id}`,
+          value: child ? labelForChild(child) : "未插入",
+          y:
+            containerTop +
+            headerH +
+            ((index + 0.5) * (containerHeight - headerH)) / baySlots.length,
+          isEmpty: !child,
+          isChild: true,
+        });
+      });
+    }
+
+    return entries;
+  });
 
   // Truncate long values
   function truncate(value: string, maxLength: number): string {
@@ -150,6 +252,7 @@
         x={width - TEXT_PADDING}
         y={annotation.y}
         class="annotation-text"
+        class:child={annotation.isChild}
         class:empty={annotation.isEmpty}
         dominant-baseline="middle"
         text-anchor="end"
@@ -184,8 +287,17 @@
     user-select: none;
   }
 
+  .annotation-text.child {
+    font-size: var(--font-size-3xs, 9px);
+    opacity: 0.92;
+  }
+
   .annotation-text.empty {
     fill: var(--colour-text-muted);
     opacity: 0.5;
+  }
+
+  .annotation-text.child.empty {
+    opacity: 0.7;
   }
 </style>

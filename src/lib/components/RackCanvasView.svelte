@@ -22,7 +22,8 @@
   import { organizeRackRow, baySourceForItem } from "$lib/utils/rack-row";
   import { bayRack } from "$lib/actions/selection-actions";
   import { getMinResizeHeight, snapResizeHeight } from "$lib/utils/rack-resize";
-  import { U_HEIGHT_PX, getRackWidth } from "$lib/constants/layout";
+  import { U_HEIGHT_PX } from "$lib/constants/layout";
+  import { rackWidthPx } from "$lib/three/rack-dimensions";
   import { MAX_RACK_HEIGHT } from "$lib/types/constants";
 
   interface Props {
@@ -91,6 +92,12 @@
   }: Props = $props();
 
   const layoutStore = getLayoutStore();
+  // DEV 出口：让自动化脚本能走**真实 store 链路**（store → 派生 → effect → 3D 同步），
+  // 而不是直接调 3D controller —— 后者会跳过 viewer 的 $effect 与 applyStatuses，
+  // 复现不出线上"操作后卡死"的时序。
+  if (import.meta.env.DEV) {
+    (window as unknown as Record<string, unknown>).__layoutStore = layoutStore;
+  }
   const selectionStore = getSelectionStore();
   const canvasStore = getCanvasStore();
   const uiStore = getUIStore();
@@ -405,7 +412,7 @@
     bayDrag = {
       rackId,
       startClientX: event.clientX,
-      localWidth: getRackWidth(rack.width),
+      localWidth: rackWidthPx(rack),
       growPx: 0,
       armed: false,
       pointerId: event.pointerId,

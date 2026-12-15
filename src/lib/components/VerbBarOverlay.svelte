@@ -29,6 +29,11 @@
     moveSelectedDeviceDown,
     moveSelectedDeviceToSlot,
     canMoveSelectedDeviceSlot,
+    getSelectedContainerChildMoveState,
+    moveSelectedContainerChild,
+    getSelectedDeviceSimState,
+    toggleSelectedDeviceSimState,
+    toggleSelectedDeviceLanPort,
     flipSelectedDeviceFace,
     duplicateSelection,
     moveSelectedRack,
@@ -65,6 +70,8 @@
   const canvas = getCanvasStore();
   const ui = getUIStore();
 
+  const deviceSimState = $derived(getSelectedDeviceSimState());
+
   const ctx = $derived<ActionEnabledContext>({
     hasSelection: selection.hasSelection,
     isDeviceSelected: selection.isDeviceSelected,
@@ -74,8 +81,19 @@
     hasRacks: layout.rackCount > 0,
     mode: getStorageMode(),
     canMoveDeviceSlot: canMoveSelectedDeviceSlot(),
+    canMoveContainerChildLeft: getSelectedContainerChildMoveState().left,
+    canMoveContainerChildRight: getSelectedContainerChildMoveState().right,
+    simCapability: deviceSimState.capability,
+    simOn: deviceSimState.state.on,
+    simRemoved: deviceSimState.state.removed,
+    lanPorts: deviceSimState.lanPorts,
+    lanPlugged: deviceSimState.lanPlugged,
     readOnly: ui.readOnly,
   });
+
+  // Container children (board cards / rail modules) get a left/right position
+  // pair instead of the ordinary device U verbs and the removed flip verb.
+  const containerChildMove = $derived(getSelectedContainerChildMoveState());
 
   // Reorder and bay availability for the selected row slot. A rack or a bayed
   // group carries the target rack id (a group's active member); a device
@@ -114,15 +132,28 @@
   // it is withheld in read-only mode (matching getVerbsForSelection's filtering
   // of the object verbs and the move-rack-* enabledWhen predicates).
   const verbs = $derived.by<VerbItem[]>(() => {
-    const objectVerbs: VerbItem[] = getVerbsForSelection(ctx).map((a) => ({
-      id: a.id,
-      label: resolveActionLabel(a, ctx),
-    }));
+    const isContainerChild =
+      containerChildMove.left || containerChildMove.right;
 
-    if (!isRackOrGroup) return objectVerbs;
-
-    const position: VerbItem[] =
-      slotControls.canReorder && !ctx.readOnly
+    // Position chevrons are rendered here (not through the registry list) so a
+    // module at either end still shows a disabled arrow, matching rack reorder.
+    const containerPosition: VerbItem[] =
+      isContainerChild && !ctx.readOnly
+        ? [
+            {
+              id: "move-container-child-left",
+              label: "左移模块",
+              disabled: !containerChildMove.left,
+            },
+            {
+              id: "move-container-child-right",
+              label: "右移模块",
+              disabled: !containerChildMove.right,
+            },
+          ]
+        : [];
+    const rackPosition: VerbItem[] =
+      isRackOrGroup && slotControls.canReorder && !ctx.readOnly
         ? [
             {
               id: "move-rack-left",
@@ -136,15 +167,26 @@
             },
           ]
         : [];
+    const position = [...containerPosition, ...rackPosition];
+
+    const objectVerbs: VerbItem[] = getVerbsForSelection(ctx)
+      .filter(
+        (a) =>
+          a.id !== "move-container-child-left" &&
+          a.id !== "move-container-child-right",
+      )
+      .map((a) => ({ id: a.id, label: resolveActionLabel(a, ctx) }));
 
     const bayVerbs: VerbItem[] = showBayVerb
       ? [{ id: "bay-rack", label: "Bay rack" }]
       : [];
-    const trailing: VerbItem[] = [...bayVerbs, ...objectVerbs];
+    const trailing: VerbItem[] = isRackOrGroup
+      ? [...bayVerbs, ...objectVerbs]
+      : objectVerbs;
 
     // The divider sits before the first object verb only when both sides exist.
     const withDivider =
-      position.length > 0
+      position.length > 0 && trailing.length > 0
         ? trailing.map((verb, i) =>
             i === 0 ? { ...verb, dividerBefore: true } : verb,
           )
@@ -175,6 +217,21 @@
         break;
       case "move-device-slot":
         moveSelectedDeviceToSlot();
+        break;
+      case "move-container-child-left":
+        moveSelectedContainerChild(-1);
+        break;
+      case "move-container-child-right":
+        moveSelectedContainerChild(1);
+        break;
+      case "toggle-sim-state":
+        toggleSelectedDeviceSimState();
+        break;
+      case "toggle-lan-port-0":
+      case "toggle-lan-port-1":
+      case "toggle-lan-port-2":
+      case "toggle-lan-port-3":
+        toggleSelectedDeviceLanPort(Number(id.slice(-1)));
         break;
       case "flip-device-face":
         flipSelectedDeviceFace();

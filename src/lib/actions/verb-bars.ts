@@ -20,12 +20,29 @@ import {
   type ActionId,
 } from "$lib/actions/registry";
 
+/** 按选中设备实际网口数量动态追加，避免非网络板卡显示四个灰色 LAN 按钮。 */
+const LAN_PORT_VERB_IDS: ActionId[] = [
+  "toggle-lan-port-0",
+  "toggle-lan-port-1",
+  "toggle-lan-port-2",
+  "toggle-lan-port-3",
+];
+
 /** Ordered verb ids shown when a device is selected. */
 export const DEVICE_VERB_IDS: ActionId[] = [
   "move-device-up",
   "move-device-down",
   "move-device-slot",
-  "flip-device-face",
+  "toggle-sim-state",
+  "duplicate-selection",
+  "delete-selection",
+];
+
+/** Container children get horizontal position verbs instead of U/slot/flip. */
+export const CONTAINER_CHILD_VERB_IDS: ActionId[] = [
+  "move-container-child-left",
+  "move-container-child-right",
+  "toggle-sim-state",
   "duplicate-selection",
   "delete-selection",
 ];
@@ -43,18 +60,34 @@ export const RACK_VERB_IDS: ActionId[] = [
  * by each action's enabledWhen predicate. Returns an empty array when nothing
  * is selected. Preserves list order.
  */
+function idsForSelection(ctx: ActionEnabledContext): ActionId[] {
+  if (ctx.isDeviceSelected) {
+    const base =
+      ctx.canMoveContainerChildLeft || ctx.canMoveContainerChildRight
+        ? CONTAINER_CHILD_VERB_IDS
+        : DEVICE_VERB_IDS;
+    const lanCount = Math.min(
+      ctx.lanPorts?.length ?? 0,
+      LAN_PORT_VERB_IDS.length,
+    );
+    // 插在「切换状态」之后、复制/删除之前，和桌面编辑条的顺序一致。
+    const simIndex = base.indexOf("toggle-sim-state");
+    const cut = simIndex >= 0 ? simIndex + 1 : base.length;
+    return [
+      ...base.slice(0, cut),
+      ...LAN_PORT_VERB_IDS.slice(0, lanCount),
+      ...base.slice(cut),
+    ];
+  }
+  if (ctx.isRackSelected) return RACK_VERB_IDS;
+  return [];
+}
+
 export function getVerbsForSelection(
   ctx: ActionEnabledContext,
 ): ActionDefinition[] {
-  let ids: ActionId[];
-
-  if (ctx.isDeviceSelected) {
-    ids = DEVICE_VERB_IDS;
-  } else if (ctx.isRackSelected) {
-    ids = RACK_VERB_IDS;
-  } else {
-    return [];
-  }
+  const ids = idsForSelection(ctx);
+  if (ids.length === 0) return [];
 
   const result: ActionDefinition[] = [];
   for (const id of ids) {
@@ -84,15 +117,8 @@ export interface SelectionVerbItem {
 export function getSelectionVerbsWithState(
   ctx: ActionEnabledContext,
 ): SelectionVerbItem[] {
-  let ids: ActionId[];
-
-  if (ctx.isDeviceSelected) {
-    ids = DEVICE_VERB_IDS;
-  } else if (ctx.isRackSelected) {
-    ids = RACK_VERB_IDS;
-  } else {
-    return [];
-  }
+  const ids = idsForSelection(ctx);
+  if (ids.length === 0) return [];
 
   const result: SelectionVerbItem[] = [];
   for (const id of ids) {

@@ -28,6 +28,7 @@
     DEFAULT_RACK_DEPTH_MM,
     DEFAULT_RACK_BASE_WEIGHT,
   } from "$lib/types/constants";
+  import { rackWidthMm } from "$lib/three/rack-dimensions";
   import type {
     Rack,
     RackGroup,
@@ -46,9 +47,9 @@
   const uiStore = getUIStore();
   const canvasStore = getCanvasStore();
 
-  // Selectable rack widths. RackSchema.width already permits all four; the
-  // to-scale 21-inch drawing lands in #2736.
-  const widthOptions = [10, 19, 21, 23] as const;
+  // Width presets in millimetres (19" = 482.6mm reference). Any positive
+  // value can be entered in the number field; presets are just shortcuts.
+  const widthOptionsMm = [254, 482.6, 533.4, 584.2, 815] as const;
 
   // Form factor options for the selector.
   const formFactorOptions: { value: FormFactor; label: string }[] = [
@@ -57,6 +58,7 @@
     { value: "4-post-cabinet", label: "4-post cabinet" },
     { value: "wall-mount", label: "Wall mount" },
     { value: "open-frame", label: "Open frame" },
+    { value: "hd", label: "HD cabinet" },
   ];
 
   // Local state for form fields
@@ -65,10 +67,13 @@
   let rackNotes = $state("");
   let rackDepth = $state(DEFAULT_RACK_DEPTH_MM);
   let rackWeight = $state(DEFAULT_RACK_BASE_WEIGHT);
+  let rackWidth = $state(482.6);
+  let rackDoorType = $state<"single" | "double">("single");
 
   // Resize validation error state
   let resizeError = $state<string | null>(null);
   let depthError = $state<string | null>(null);
+  let widthError = $state<string | null>(null);
   let weightError = $state<string | null>(null);
 
   // Save feedback for the Name field (#3005): height, width, depth, and
@@ -103,8 +108,11 @@
     rackNotes = selectedRack.notes ?? "";
     rackDepth = selectedRack.depth_mm ?? DEFAULT_RACK_DEPTH_MM;
     rackWeight = selectedRack.base_weight ?? DEFAULT_RACK_BASE_WEIGHT;
+    rackWidth = rackWidthMm(selectedRack);
+    rackDoorType = selectedRack.door_type ?? "single";
     resizeError = null; // Clear any previous resize error
     depthError = null;
+    widthError = null;
     weightError = null;
 
     const entityKey = selectedGroup
@@ -240,6 +248,57 @@
     applyDepth(preset);
   }
 
+  // Width in millimetres is authoritative. The legacy inch enum is kept in
+  // sync so old readers (share links, exports) still see a sensible value.
+  function applyWidth(value: number) {
+    if (!Number.isFinite(value) || value <= 0) {
+      widthError = "Width must be a positive number in millimetres.";
+      rackWidth = rackWidthMm(selectedRack);
+      return;
+    }
+    widthError = null;
+    rackWidth = value;
+    if (value !== rackWidthMm(selectedRack)) {
+      const legacyWidth = ([10, 19, 21, 23] as const).reduce((best, w) =>
+        Math.abs(w * 25.4 - value) < Math.abs(best * 25.4 - value) ? w : best,
+      );
+      layoutStore.updateRack(selectedRack.id, {
+        width_mm: value,
+        width: legacyWidth,
+      });
+    }
+  }
+
+  function handleWidthChange(event: Event) {
+    const raw = (event.target as HTMLInputElement).value;
+    applyWidth(raw.trim() === "" ? Number.NaN : Number(raw));
+  }
+
+  function handleDoorTypeChange(event: Event) {
+    const value = (event.target as HTMLSelectElement).value as "single" | "double";
+    rackDoorType = value;
+    if (value !== (selectedRack.door_type ?? "single")) {
+      layoutStore.updateRack(selectedRack.id, { door_type: value });
+    }
+  }
+
+  /** HD 机柜默认形态：74U / 815×2200×753mm / 前后双开门。 */
+  function handleFormFactorChange(event: Event) {
+    const value = (event.target as HTMLSelectElement).value as FormFactor;
+    layoutStore.updateRack(selectedRack.id, {
+      form_factor: value,
+      ...(value === "hd"
+        ? {
+            height: 74,
+            width_mm: 815,
+            height_mm: 2200,
+            depth_mm: 753,
+            door_type: "double" as const,
+          }
+        : {}),
+    });
+  }
+
   // Apply a base-weight value. Rejects blank, non-finite, and negative input;
   // zero is allowed.
   function handleWeightChange(event: Event) {
@@ -340,21 +399,46 @@
   </div>
 
   <div class="form-group">
-    <label for="rack-width">Width</label>
-    <div class="preset-row" role="group" aria-label="Rack width in inches">
-      {#each widthOptions as option (option)}
+    <label for="rack-width">Width (mm)</label>
+    <input
+      type="number"
+      id="rack-width"
+      class="input-field"
+      class:error={widthError !== null}
+      bind:value={rackWidth}
+      onchange={handleWidthChange}
+      min="1"
+      step="0.1"
+    />
+    {#if widthError}
+      <p class="helper-text error">{widthError}</p>
+    {/if}
+    <div class="preset-row" role="group" aria-label="Rack width in millimetres">
+      {#each widthOptionsMm as option (option)}
         <button
           type="button"
           class="preset-btn"
-          class:active={selectedRack.width === option}
-          aria-pressed={selectedRack.width === option}
-          onclick={() =>
-            layoutStore.updateRack(selectedRack.id, { width: option })}
+          class:active={rackWidth === option}
+          aria-pressed={rackWidth === option}
+          onclick={() => applyWidth(option)}
         >
-          {option}"
+          {option}
         </button>
       {/each}
     </div>
+  </div>
+
+  <div class="form-group">
+    <label for="rack-door-type">Door type</label>
+    <select
+      id="rack-door-type"
+      class="input-field"
+      value={rackDoorType}
+      onchange={handleDoorTypeChange}
+    >
+      <option value="single">Single door</option>
+      <option value="double">Double door</option>
+    </select>
   </div>
 
   <div class="form-group">
@@ -392,10 +476,7 @@
       id="rack-form-factor"
       class="input-field"
       value={selectedRack.form_factor}
-      onchange={(e) =>
-        layoutStore.updateRack(selectedRack.id, {
-          form_factor: e.currentTarget.value as FormFactor,
-        })}
+      onchange={handleFormFactorChange}
     >
       {#each formFactorOptions as option (option.value)}
         <option value={option.value}>{option.label}</option>

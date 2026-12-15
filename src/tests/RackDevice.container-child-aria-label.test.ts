@@ -70,7 +70,9 @@ describe("RackDevice container-child accessible name (#2890)", () => {
       },
     });
 
-    const childElement = getByRole("img", {
+    // 容器子设备现在是可点选/可键盘操作的元素（role="button" + tabindex），
+    // 可访问名称保持不变；原来的 role="img" 是子设备还不可交互时的语义。
+    const childElement = getByRole("button", {
       name: "Blade Server, 1U server in Left Bay of Blade Chassis at U5",
     });
     expect(childElement).toBeInTheDocument();
@@ -120,7 +122,7 @@ describe("RackDevice container-child accessible name (#2890)", () => {
       },
     });
 
-    const childElement = getByRole("img", {
+    const childElement = getByRole("button", {
       name: "Blade Server, 1U server in slot-left of Blade Chassis at U1",
     });
     expect(childElement).toBeInTheDocument();

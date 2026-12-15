@@ -20,6 +20,7 @@ import type {
   Connection,
 } from "$lib/types";
 import { MAX_RACKS } from "$lib/types/constants";
+import type { DeviceSimState } from "$lib/utils/hd-sim-state";
 import { createLayout } from "$lib/utils/serialization";
 import type { CreateDeviceTypeInput } from "$lib/stores/layout-helpers";
 import { debug } from "$lib/utils/debug";
@@ -130,6 +131,12 @@ import {
   placeDeviceSmart as placeDeviceSmartImpl,
   moveDeviceToRack as moveDeviceToRackImpl,
   moveDeviceToSlot as moveDeviceToSlotImpl,
+  relocateContainerChild as relocateContainerChildImpl,
+  reorderContainerChildren as reorderContainerChildrenImpl,
+  swapContainerChildren as swapContainerChildrenImpl,
+  moveContainerChildHorizontally as moveContainerChildHorizontallyImpl,
+  setDeviceRailX as setDeviceRailXImpl,
+  setDeviceSimState as setDeviceSimStateImpl,
 } from "./layout/device-actions";
 
 export { type BackupState, HAS_STARTED_KEY };
@@ -338,10 +345,16 @@ export function createLayoutStore(
     // Placement actions
     placeDevice,
     placeInContainer,
+    reorderContainerChildren,
+    swapContainerChildren,
+    moveContainerChildHorizontally,
+    setDeviceRailX,
+    setDeviceSimState,
     placeDeviceSmart,
     moveDevice,
     moveDeviceToRack,
     moveDeviceToSlot,
+    relocateContainerChild,
     removeDeviceFromRack,
     updateDeviceFace,
     updateDeviceName,
@@ -654,6 +667,24 @@ export function createLayoutStore(
     );
   }
 
+  /** 把导轨器件移动到显式毫米坐标（可撤销）。 */
+  function setDeviceRailX(
+    rackId: string,
+    deviceId: string,
+    xMM: number | undefined,
+  ): void {
+    setDeviceRailXImpl(stateAccess, rackId, deviceId, xMM);
+  }
+
+  /** 写入空开 / 板卡的状态注入模拟数据（可撤销）。 */
+  function setDeviceSimState(
+    rackId: string,
+    deviceId: string,
+    state: DeviceSimState,
+  ): void {
+    setDeviceSimStateImpl(stateAccess, rackId, deviceId, state);
+  }
+
   function getRackById(id: string): Rack | undefined {
     return getRackByIdImpl(stateAccess, id);
   }
@@ -730,6 +761,52 @@ export function createLayoutStore(
   }
 
   /**
+   * Reorder the children of a container (HD rail: order = position on rail).
+   */
+  function reorderContainerChildren(
+    rackId: string,
+    containerId: string,
+    orderedIds: readonly string[],
+  ): boolean {
+    return reorderContainerChildrenImpl(
+      stateAccess,
+      rackId,
+      containerId,
+      orderedIds,
+    );
+  }
+
+  /** Swap two children inside one container (undoable). */
+  function swapContainerChildren(
+    rackId: string,
+    containerId: string,
+    firstId: string,
+    secondId: string,
+  ): boolean {
+    return swapContainerChildrenImpl(
+      stateAccess,
+      rackId,
+      containerId,
+      firstId,
+      secondId,
+    );
+  }
+
+  /** Move a bay/rail child one cell left or right (free layout: no-op). */
+  function moveContainerChildHorizontally(
+    rackId: string,
+    childId: string,
+    direction: -1 | 1,
+  ): boolean {
+    return moveContainerChildHorizontallyImpl(
+      stateAccess,
+      rackId,
+      childId,
+      direction,
+    );
+  }
+
+  /**
    * Place a device carrier-first. Sub-U / half-width gear is wrapped in a
    * synthesised carrier (or fills an existing one); whole-U full-width gear
    * mounts directly to the rails.
@@ -791,6 +868,27 @@ export function createLayoutStore(
    */
   function moveDeviceToSlot(rackId: string, deviceIndex: number): boolean {
     return moveDeviceToSlotImpl(stateAccess, rackId, deviceIndex);
+  }
+
+  /**
+   * Relocate an existing container child to another cell, preserving its uuid.
+   * Keeps 3D card-slot moves on the instance fast path instead of a rack rebuild.
+   */
+  function relocateContainerChild(
+    rackId: string,
+    deviceId: string,
+    containerId: string,
+    slotId: string,
+    position: number,
+  ): boolean {
+    return relocateContainerChildImpl(
+      stateAccess,
+      rackId,
+      deviceId,
+      containerId,
+      slotId,
+      position,
+    );
   }
 
   /**

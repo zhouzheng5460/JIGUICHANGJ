@@ -1,0 +1,838 @@
+# yaml-language-server: $schema=https://count.racku.la/schemas/rackula-layout.schema.json
+metadata:
+  id: c238f113-7804-4fb2-8c69-2b0ade0bfff9
+  name: HD 演示机柜
+  schema_version: "1.1"
+version: 26.9.0
+name: HD 演示机柜
+racks:
+  - id: WoFUdJUHdm4O9IJh2zTBw
+    name: 机柜
+    height: 74
+    width: 19
+    depth_mm: 753
+    desc_units: false
+    show_rear: false
+    form_factor: hd
+    starting_unit: 1
+    position: 0
+    devices:
+      - id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        device_type: hd-frame-12u-bay
+        position: 18
+        face: front
+      - id: c450d9a1-fcc3-402c-9d94-4a6b9a79f5e5
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-1
+      - id: de7bb163-2773-41d5-8ec8-d302f0a2b386
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-2
+      - id: 5eb0b64f-76d7-4b9c-89ad-239694c7bf74
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-3
+      - id: 3185df55-f64b-41ab-9cbd-4e3411306963
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-4
+      - id: 99b07af1-d2e4-4c0e-9bf6-f606a61b0ace
+        device_type: hd-card-16ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-6
+      - id: 93d8dc23-6536-4065-b586-a0821d4961e3
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-5
+      - id: 4b5ab9f6-efda-445c-91f9-22a2e5b43dcd
+        device_type: hd-card-16ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-7
+      - id: 87d2e546-96b6-4ae2-91aa-c95d440421fe
+        device_type: hd-card-16ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-8
+      - id: e8c685f9-ecbb-4950-8d60-e274d45d10d1
+        device_type: hd-card-16ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-9
+      - id: 5af41e23-eb53-4381-b632-cc1780caa13d
+        device_type: hd-card-16ch
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-10
+      - id: 58002b49-1a6c-4cda-a154-5219e3332b30
+        device_type: hd-card-network
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-11
+      - id: 29cbec3a-adf3-477c-9af1-72dba4b4ee23
+        device_type: hd-card-comm-a
+        position: 0
+        face: front
+        container_id: 3f632602-97a4-4688-be36-b45f01ba98fe
+        slot_id: slot-12
+      - id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        device_type: hd-frame-12u-bay
+        position: 102
+        face: front
+      - id: 769355ea-1e29-4993-a65e-58dc4058e8f7
+        device_type: hd-card-analog
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-1
+      - id: 934bf6c6-910b-4dc3-9f21-11391ebe7e7b
+        device_type: hd-card-analog
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-2
+      - id: 6309e3db-a2f1-4f5a-bbcb-a6b5ce8a52fd
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-3
+      - id: f09848bb-36f5-44bf-a33f-94e1bc87da66
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-4
+      - id: 84294a9f-c2cb-49ae-a339-e04a173060f1
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-5
+      - id: 891de8ea-ecc9-4e3a-bdf6-a16b0340c1fa
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-6
+      - id: 5caa7507-c022-4585-98f0-3bf246726d82
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-7
+      - id: 6803faef-150b-4544-8167-8d6de190535a
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-8
+      - id: 3ee8360d-6dbf-4455-9edd-c05579b35292
+        device_type: hd-card-network
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-9
+      - id: c9ba3077-69d9-4909-b03c-fb97bf406f52
+        device_type: hd-card-comm-b
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-10
+      - id: 34b2ba33-1bf1-454f-b9ee-17466514fa94
+        device_type: hd-card-comm-a
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-11
+      - id: 29c7f727-0a4e-4ffb-8e93-ccbf32682c84
+        device_type: hd-card-network
+        position: 0
+        face: front
+        container_id: b3c3590d-b3da-4d46-91d3-f9f9854a267f
+        slot_id: slot-12
+      - id: 77802083-858f-4c85-a316-b9be78948ca6
+        device_type: hd-frame-6u-rail
+        position: 414
+        face: front
+      - id: 2f430980-b543-4113-affc-350ec24f9c0a
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 49.15
+      - id: c14d1045-9034-4cc7-8831-04417131172b
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 85.05
+      - id: 3efb8867-ec81-4951-b8d6-52a9d32ca056
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 120.95
+      - id: 383e9b8a-b8c9-4807-a219-2d069180a220
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 156.85
+      - id: 232c48c1-f8e0-4392-ae2b-bdfe367a2a1c
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 192.75
+      - id: ec458142-1897-4827-95aa-c7c68e49a92d
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 228.65
+      - id: cbc02675-47df-4948-ad33-4f920e73cb6c
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 264.55
+      - id: 6158c07b-db26-463c-9ba4-da5b820a1319
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 300.45
+      - id: c65adfcb-583b-4742-b52e-b0831c066d5e
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 336.35
+      - id: 8d30d67a-0f0f-40d9-a3e2-cb1eb2a1d686
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 372.25
+      - id: ff15bd6c-0bf0-47fb-ac9d-6a12e5c36c47
+        device_type: hd-psu
+        position: 0
+        face: front
+        container_id: 77802083-858f-4c85-a316-b9be78948ca6
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 593.64
+      - id: e2d4874b-6c99-4942-a836-7d98719b873a
+        device_type: hd-frame-6u-rail
+        position: 366
+        face: front
+      - id: 036b4dec-3d0d-4ba5-8421-4b08a965bae5
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 49.15
+      - id: 7701a61b-b391-4326-aa59-ed60091ea4f9
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 85.05
+      - id: ad6e9e4e-4ec2-41f1-94b8-1f75579a2891
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 120.95
+      - id: efecd751-8498-4278-a3d3-8481ef3f77a4
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 156.85
+      - id: bf2c2097-421a-40c9-8dde-338401503050
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 192.75
+      - id: 39e4b165-c60e-4beb-9b0f-1096922f4dd0
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 228.65
+      - id: 02754bae-5b53-42af-8713-d57ac028ece6
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 264.55
+      - id: 164fb841-21e6-4b5d-a607-36e5e9a16b66
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 300.45
+      - id: 9180938b-c942-44eb-b0ee-24bda1cfc045
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 336.35
+      - id: 53705684-7600-456d-b49e-6a27a72f4e0e
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 372.25
+      - id: fd014bf1-9180-4e09-9e3f-2ea31c244bac
+        device_type: hd-psu
+        position: 0
+        face: front
+        container_id: e2d4874b-6c99-4942-a836-7d98719b873a
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 593.64
+      - id: 1f8148a0-5056-4f7c-a8dd-49b3e931bf1e
+        device_type: hd-frame-6u-rail
+        position: 318
+        face: front
+      - id: bf980b12-1bed-4f82-b1db-e6e4860e6586
+        device_type: hd-psu-large
+        position: 0
+        face: front
+        container_id: 1f8148a0-5056-4f7c-a8dd-49b3e931bf1e
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 85.66
+      - id: 352dbed6-4109-4a8b-9ed3-b057103e69e2
+        device_type: hd-psu-large
+        position: 0
+        face: front
+        container_id: 1f8148a0-5056-4f7c-a8dd-49b3e931bf1e
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 226.86
+      - id: b7d08abf-2c91-4de2-9788-fe9ca1a5136d
+        device_type: hd-psu-large
+        position: 0
+        face: front
+        container_id: 1f8148a0-5056-4f7c-a8dd-49b3e931bf1e
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 368.06
+      - id: 7aca1b14-6277-419a-9d15-bfb63a143048
+        device_type: hd-psu-large
+        position: 0
+        face: front
+        container_id: 1f8148a0-5056-4f7c-a8dd-49b3e931bf1e
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 509.26
+      - id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        device_type: hd-frame-12u-bay
+        position: 186
+        face: front
+      - id: 3ecdaab3-92b5-46e7-81c8-d0e56de18bbd
+        device_type: hd-card-analog
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-1
+      - id: 2aa5a211-0802-45f6-82ea-127be179d510
+        device_type: hd-card-analog
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-2
+      - id: 99b2684c-39dc-4c23-b059-8f7bf9922bd7
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-3
+      - id: 6719d2a0-77cb-4eff-8444-fd9cd2a79d2c
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-4
+      - id: c7d140b1-263d-483e-a88d-61572008247b
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-5
+      - id: 961098bd-3c10-4ae9-96d8-0ece194c6ac1
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-6
+      - id: fcb46205-2ba0-47d8-a66e-74d75c3faa96
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-7
+      - id: 07374bff-fc6c-40e9-ab7b-0422a41a341c
+        device_type: hd-card-10ch
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-8
+        custom_fields:
+          simState:
+            removed: false
+      - id: 8f381321-1721-41de-a00c-a24c6539825d
+        device_type: hd-card-network
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-9
+      - id: 533cf364-6a05-45c7-b504-930414c95e93
+        device_type: hd-card-comm-b
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-10
+      - id: cc93bb39-e2e8-45e7-9a77-42edcbac60b9
+        device_type: hd-card-comm-a
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-11
+      - id: 85ac0fdf-a87e-468a-91fe-2f8dbd2ace54
+        device_type: hd-card-network
+        position: 0
+        face: front
+        container_id: cc6fdbc3-1446-48e8-bef5-494e5d04cf7c
+        slot_id: slot-12
+      - id: 19fec959-e552-4e35-8dbe-38e735278337
+        device_type: hd-frame-6u-rail
+        position: 270
+        face: front
+      - id: 28bdac35-4767-421a-b975-e83e72534345
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 49.15
+      - id: 1935052d-9369-46b1-922f-27859ac92c63
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 85.05
+      - id: 5c3af61c-cf1c-4ee2-8c14-835ec9e47ed0
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 120.95
+      - id: 6aee01da-702c-4620-a9a1-7725862dc560
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 156.85
+      - id: b7af1431-9d58-4e8d-b8a1-f7759e6c4e0c
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 192.75
+      - id: a545459c-0085-4915-a13a-08d74609d757
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 228.65
+      - id: 18b374f9-5eda-4415-a551-687aa742df99
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 264.55
+      - id: ce5c090e-8a7d-4585-a638-e632b8018a1c
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 300.45
+          simState:
+            "on": true
+      - id: bab7f82b-43ca-4cdd-bf95-236566adb593
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 336.35
+      - id: 3967a6b9-a83a-4be7-8867-3b9568c87046
+        device_type: hd-breaker
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 372.25
+          simState:
+            "on": false
+      - id: aadb58e9-f48b-4fb0-96f3-b551dec3949b
+        device_type: hd-psu
+        position: 0
+        face: front
+        container_id: 19fec959-e552-4e35-8dbe-38e735278337
+        slot_id: slot-1
+        custom_fields:
+          railXStartMM: 593.64
+    width_mm: 815
+    height_mm: 2200
+    door_type: double
+device_types:
+  - slug: hd-frame-12u-bay
+    model: HD 12U 板卡坞
+    u_height: 12
+    slot_width: 2
+    is_full_depth: false
+    colour: "#6272A4"
+    category: shelf
+    subdevice_role: parent
+    slots:
+      - id: slot-1
+        name: 板卡槽 1
+        position:
+          row: 0
+          col: 0
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-2
+        name: 板卡槽 2
+        position:
+          row: 0
+          col: 1
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-3
+        name: 板卡槽 3
+        position:
+          row: 0
+          col: 2
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-4
+        name: 板卡槽 4
+        position:
+          row: 0
+          col: 3
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-5
+        name: 板卡槽 5
+        position:
+          row: 0
+          col: 4
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-6
+        name: 板卡槽 6
+        position:
+          row: 0
+          col: 5
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-7
+        name: 板卡槽 7
+        position:
+          row: 0
+          col: 6
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-8
+        name: 板卡槽 8
+        position:
+          row: 0
+          col: 7
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-9
+        name: 板卡槽 9
+        position:
+          row: 0
+          col: 8
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-10
+        name: 板卡槽 10
+        position:
+          row: 0
+          col: 9
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-11
+        name: 板卡槽 11
+        position:
+          row: 0
+          col: 10
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+      - id: slot-12
+        name: 板卡槽 12
+        position:
+          row: 0
+          col: 11
+        height_units: 1
+        width_fraction: 0.08333333333333333
+        mountKind: bay
+        accepts:
+          - other
+  - slug: hd-card-10ch
+    model: 10 通道板卡
+    u_height: 2
+    slot_width: 2
+    is_full_depth: false
+    colour: "#4c8f83"
+    category: other
+    custom_fields:
+      hdLightCount: 12
+      simCapability: insertion
+    subdevice_role: child
+  - slug: hd-card-16ch
+    model: 16 通道板卡
+    u_height: 2
+    slot_width: 2
+    is_full_depth: false
+    colour: "#5a78b8"
+    category: other
+    custom_fields:
+      hdLightCount: 18
+      simCapability: insertion
+    subdevice_role: child
+  - slug: hd-card-network
+    model: 网络板卡
+    u_height: 2
+    slot_width: 2
+    is_full_depth: false
+    colour: "#8a6bb0"
+    category: other
+    custom_fields:
+      hdLightCount: 6
+      simCapability: insertion
+    subdevice_role: child
+  - slug: hd-card-comm-a
+    model: 通信板卡 A
+    u_height: 2
+    slot_width: 2
+    is_full_depth: false
+    colour: "#a98452"
+    category: other
+    custom_fields:
+      hdLightCount: 7
+      simCapability: insertion
+    subdevice_role: child
+  - slug: hd-card-analog
+    model: 模拟量板卡
+    u_height: 2
+    slot_width: 2
+    is_full_depth: false
+    colour: "#6b7690"
+    category: other
+    custom_fields:
+      hdLightCount: 2
+      simCapability: insertion
+    subdevice_role: child
+  - slug: hd-card-comm-b
+    model: 通信板卡 B (TRXC)
+    u_height: 2
+    slot_width: 2
+    is_full_depth: false
+    colour: "#9873a8"
+    category: other
+    custom_fields:
+      hdLightCount: 7
+      simCapability: insertion
+    subdevice_role: child
+  - slug: hd-frame-6u-rail
+    model: HD 6U 导轨架
+    u_height: 6
+    slot_width: 2
+    is_full_depth: false
+    colour: "#6272A4"
+    category: shelf
+    subdevice_role: parent
+    slots:
+      - id: slot-1
+        name: 安装位 1
+        position:
+          row: 0
+          col: 0
+        height_units: 1
+        width_fraction: 1
+        mountKind: rail
+        accepts:
+          - power
+          - other
+  - slug: hd-breaker
+    model: 空开
+    u_height: 1
+    slot_width: 2
+    is_full_depth: false
+    colour: "#e8eaee"
+    category: other
+    custom_fields:
+      allowRailMount: true
+      simCapability: switch
+      rail:
+        wMM: 35.9
+        hMM: 97.9
+        dMM: 62
+        heat: normal
+        minClearanceMM: 0
+    subdevice_role: child
+  - slug: hd-psu
+    model: 电源
+    u_height: 1
+    slot_width: 2
+    is_full_depth: false
+    colour: "#23272e"
+    category: power
+    custom_fields:
+      allowRailMount: true
+      rail:
+        wMM: 40
+        hMM: 130
+        dMM: 110
+        heat: hot
+        minClearanceMM: 9
+    subdevice_role: child
+  - slug: hd-psu-large
+    model: 大电源
+    u_height: 1
+    slot_width: 2
+    is_full_depth: false
+    colour: "#23272e"
+    category: power
+    custom_fields:
+      allowRailMount: true
+      rail:
+        wMM: 132.2
+        hMM: 160.4
+        dMM: 130
+        heat: hot
+        minClearanceMM: 9
+    subdevice_role: child
+settings:
+  display_mode: label
+  show_labels_on_images: false
+images: {}

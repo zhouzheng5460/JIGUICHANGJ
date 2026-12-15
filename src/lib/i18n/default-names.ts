@@ -25,17 +25,21 @@ export function bayRackName(bayNumber: number): string {
   return isChinese() ? `并柜 ${bayNumber}` : `Bay ${bayNumber}`;
 }
 
-/** 复制对象的名字后缀：英文 "(Copy)" → 中文「（副本）」 */
+/**
+ * 复制对象的名字：原名字 + 数字。
+ * 旧口径 `空开（副本1）` / `空开 (Copy)` 太长，用户要求紧凑的 `空开1`。
+ * 若原名本身以数字结尾，直接递增，避免 `空开11` 这种叠加。
+ */
 export function withCopySuffix(name: string): string {
-  return isChinese() ? `${name}（副本）` : `${name} (Copy)`;
+  const match = name.match(/^(.*?)(\d+)$/);
+  if (match) return `${match[1]}${Number(match[2]) + 1}`;
+  return `${name}1`;
 }
 
 /**
- * 布局库复制命名后缀（第 n 份副本，n 从 1 起）。
- * 上游是 `<base> Copy` / `<base> Copy 2`（无括号，与机柜/设备的 `(Copy)` 不同款），
- * 中文对应「<base> 副本」/「<base> 副本 2」。
+ * 布局库复制命名后缀：第 n 份副本就是数字 n（n 从 1 起）。
+ * 调用方拼成 `<base>1` / `<base>2`，不再写“副本 / Copy”。
  */
 export function copySuffix(n: number): string {
-  if (isChinese()) return n <= 1 ? " 副本" : ` 副本 ${n}`;
-  return n <= 1 ? " Copy" : ` Copy ${n}`;
+  return String(n);
 }

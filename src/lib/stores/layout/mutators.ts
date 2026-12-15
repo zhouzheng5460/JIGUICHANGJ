@@ -20,6 +20,8 @@ import type {
 import { layoutDebug } from "$lib/utils/debug";
 import { generateId } from "$lib/utils/device";
 import { sanitizeFilename } from "$lib/utils/imageUpload";
+import { railXStartOf, withRailXStart } from "$lib/utils/hd-rail";
+import { withSimState, type DeviceSimState } from "$lib/utils/hd-sim-state";
 import type { LayoutStateAccess } from "./types";
 import { getTargetRack } from "./rack-actions";
 
@@ -434,6 +436,48 @@ export function updateDeviceIpRaw(
 }
 
 /**
+ * 直接写入器件在导轨上的横坐标（命令层使用，支持撤销）。
+ */
+export function setDeviceRailXRaw(
+  ctx: LayoutStateAccess,
+  rackId: string,
+  index: number,
+  xMM: number | undefined,
+): void {
+  const target = getTargetRack(ctx, rackId);
+  if (!target) return;
+  if (index < 0 || index >= target.rack.devices.length) return;
+
+  updateRackAtIndex(ctx, target.index, (rack) => ({
+    ...rack,
+    devices: rack.devices.map((d, i) =>
+      i === index ? withRailXStart(d, xMM) : d,
+    ),
+  }));
+}
+
+/**
+ * 直接写入器件的状态注入模拟数据（命令层使用，支持撤销）。
+ */
+export function setDeviceSimStateRaw(
+  ctx: LayoutStateAccess,
+  rackId: string,
+  index: number,
+  state: DeviceSimState | undefined,
+): void {
+  const target = getTargetRack(ctx, rackId);
+  if (!target) return;
+  if (index < 0 || index >= target.rack.devices.length) return;
+
+  updateRackAtIndex(ctx, target.index, (rack) => ({
+    ...rack,
+    devices: rack.devices.map((d, i) =>
+      i === index ? withSimState(d, state) : d,
+    ),
+  }));
+}
+
+/**
  * Get a device at a specific index from the active rack
  * @param ctx - Layout state access
  * @param index - Device index
@@ -669,4 +713,126 @@ export function removeConnectionRaw(ctx: LayoutStateAccess, id: string): void {
     ...layout,
     connections: (layout.connections ?? []).filter((c) => c.id !== id),
   });
+}
+
+/**
+ * Reorder the children of one container (raw).
+ *
+ * HD 导轨是「flex 行」：器件在导轨上的先后顺序就是它们在 `rack.devices` 里的
+ * 相对顺序，位置由 `utils/hd-rail.ts` 纯函数推导。这里只改顺序，不改任何器件
+ * 的 id / 绑定，所以遥测绑定、撤销重做都不受影响。
+ *
+ * @returns true 表示顺序已应用；false 表示参数与现有子设备对不上（不做任何改动）
+ */
+export function reorderContainerChildrenRaw(
+  ctx: LayoutStateAccess,
+  rackId: string,
+  containerId: string,
+  orderedIds: readonly string[],
+): boolean {
+  const target = getTargetRack(ctx, rackId);
+  if (!target) return false;
+
+  const children = target.rack.devices.filter(
+    (d) => d.container_id === containerId,
+  );
+  if (children.length !== orderedIds.length) return false;
+  const byId = new Map(children.map((child) => [child.id, child]));
+  const ordered = orderedIds
+    .map((id) => byId.get(id))
+    .filter((child): child is PlacedDevice => !!child);
+  if (ordered.length !== children.length) return false;
+
+  let inserted = false;
+  const devices: PlacedDevice[] = [];
+  for (const device of target.rack.devices) {
+    if (device.container_id === containerId) {
+      if (!inserted) {
+        devices.push(...ordered);
+        inserted = true;
+      }
+      continue;
+    }
+    devices.push(device);
+  }
+
+  updateRackAtIndex(ctx, target.index, (rack) => ({ ...rack, devices }));
+  return true;
+}
+
+/**
+ * 对调同一容器内两个子设备的位置（raw，可撤销）。
+ *
+ * - 导轨架是 flex 行：交换 rack.devices 里的相对顺序。
+ * - 卡槽容器：交换 slot_id / position，两端设备其余属性与绑定原样保留。
+ */
+export function swapContainerChildrenRaw(
+  ctx: LayoutStateAccess,
+  rackId: string,
+  containerId: string,
+  firstId: string,
+  secondId: string,
+): boolean {
+  const target = getTargetRack(ctx, rackId);
+  if (!target || firstId === secondId) return false;
+
+  const firstIndex = target.rack.devices.findIndex(
+    (d) => d.container_id === containerId && d.id === firstId,
+  );
+  const secondIndex = target.rack.devices.findIndex(
+    (d) => d.container_id === containerId && d.id === secondId,
+  );
+  if (firstIndex < 0 || secondIndex < 0) return false;
+
+  const container = target.rack.devices.find((d) => d.id === containerId);
+  const containerType = container
+    ? ctx
+        .getLayout()
+        .device_types.find((t) => t.slug === container.device_type)
+    : undefined;
+  const isRail = !!containerType?.slots?.some((s) => s.mountKind === "rail");
+
+  const devices = [...target.rack.devices];
+  if (isRail) {
+    // 自由摆位模式下位置由 railXStartMM 决定：对调也必须交换坐标，
+    // 否则只换数组顺序不会改变 2D/3D 上的实际位置。
+    const first = devices[firstIndex]!;
+    const second = devices[secondIndex]!;
+    devices[firstIndex] = withRailXStart(first, railXStartOf(second));
+    devices[secondIndex] = withRailXStart(second, railXStartOf(first));
+
+    const childIndices = devices
+      .map((d, i) => (d.container_id === containerId ? i : -1))
+      .filter((i) => i >= 0);
+    const aIndex = childIndices.indexOf(firstIndex);
+    const bIndex = childIndices.indexOf(secondIndex);
+    if (aIndex < 0 || bIndex < 0) return false;
+    [childIndices[aIndex], childIndices[bIndex]] = [
+      childIndices[bIndex]!,
+      childIndices[aIndex]!,
+    ];
+    const reorderedChildren = childIndices.map((i) => devices[i]!);
+    let nextChild = 0;
+    for (let i = 0; i < devices.length; i++) {
+      if (devices[i]?.container_id === containerId) {
+        devices[i] = reorderedChildren[nextChild++]!;
+      }
+    }
+  } else {
+    const first = devices[firstIndex]!;
+    const second = devices[secondIndex]!;
+    devices[firstIndex] = {
+      ...first,
+      slot_id: second.slot_id,
+      position: second.position,
+    };
+    devices[secondIndex] = {
+      ...second,
+      slot_id: first.slot_id,
+      position: first.position,
+    };
+  }
+
+  updateRackAtIndex(ctx, target.index, (rack) => ({ ...rack, devices }));
+  return true;
 }

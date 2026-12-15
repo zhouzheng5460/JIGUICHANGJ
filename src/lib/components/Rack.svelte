@@ -49,10 +49,11 @@
   import { SvelteSet, SvelteMap } from "svelte/reactivity";
   import { fade } from "svelte/transition";
   import { prefersReducedMotion } from "svelte/motion";
+  import { rackWidthPx, rackWidthMm } from "$lib/three/rack-dimensions";
+  import { computeBeamRanges } from "$lib/utils/hd-frame";
   import {
     U_HEIGHT_PX,
     RAIL_WIDTH as RAIL_WIDTH_CONST,
-    getRackWidth,
     getInteriorWidth,
     BASE_RACK_PADDING as BASE_RACK_PADDING_CONST,
     RACK_PADDING_HIDDEN,
@@ -206,7 +207,7 @@
   const RAIL_WIDTH = RAIL_WIDTH_CONST;
   const NAME_Y_OFFSET = NAME_Y_OFFSET_CONST;
 
-  const RACK_WIDTH = $derived(getRackWidth(rack.width));
+  const RACK_WIDTH = $derived(rackWidthPx(rack));
   const RACK_PADDING = $derived(
     hideRackName ? RACK_PADDING_HIDDEN : BASE_RACK_PADDING_CONST,
   );
@@ -295,6 +296,20 @@
     });
     return map;
   });
+
+  // 2U crossbeams exist only in gaps between actually placed layout frames.
+  const beamRanges = $derived(
+    rack.form_factor === "hd"
+      ? computeBeamRanges(
+          rack.devices
+            .filter((pd) => pd.device_type.startsWith("hd-frame-"))
+            .map((pd) => ({
+              bottomU: pd.position / 6 + 1,
+              heightU: deviceLibrary.find((d) => d.slug === pd.device_type)?.u_height ?? 6,
+            })),
+        )
+      : [],
+  );
 
   const blockedSlots = $derived(
     faceFilter ? getBlockedSlots(rack, faceFilter, deviceLibrary) : [],
@@ -441,7 +456,7 @@
    * separately by the SVG's `ontouchend`. Otherwise the click selects the rack.
    */
   function handleClick(event: MouseEvent) {
-    if (canvasStore.isPanning) return;
+    if (event.button !== 0 || canvasStore.isPanning) return;
     if (justFinishedDrag) {
       justFinishedDrag = false;
       return;
@@ -550,6 +565,8 @@
       {interiorWidth}
       railWidth={RAIL_WIDTH}
       formFactor={rack.form_factor}
+      isHd={rack.form_factor === "hd"}
+      {beamRanges}
       rackPadding={RACK_PADDING}
       uHeight={U_HEIGHT}
       {totalHeight}
@@ -592,6 +609,7 @@
               selected={selectedDeviceId === placedDevice.id}
               uHeight={U_HEIGHT}
               rackWidth={RACK_WIDTH}
+              rackWidthMm={rackWidthMm(rack)}
               {displayMode}
               rackView={effectiveFaceFilter}
               {showLabelsOnImages}
@@ -610,9 +628,13 @@
                 : null}
               isDragTargetValid={isHoveredContainer &&
                 (containerHoverInfo?.isValidTarget ?? false)}
-              onselect={ondeviceselect}
-              onPortClick={handlePortClick}
-              ondragend={() => setDragFinished()}
+              railDropPreview={isHoveredContainer
+                ? (containerHoverInfo?.railPreview ?? null)
+                : null}
+    onselect={ondeviceselect}
+    onchildselect={(e) => ondeviceselect?.(e)}
+    onPortClick={handlePortClick}
+    ondragend={() => setDragFinished()}
               onduplicate={(e) =>
                 contextActions.handleDuplicate(rack, {
                   ...e.detail,

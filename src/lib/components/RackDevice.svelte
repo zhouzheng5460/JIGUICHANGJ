@@ -12,6 +12,36 @@
     RackView,
   } from "$lib/types";
   import { SvelteMap } from "svelte/reactivity";
+  import {
+    findBoardCardType,
+    demoLightStates,
+    lightColourHex,
+    type LightState,
+  } from "$lib/telemetry/hd-lights";
+  import {
+    HD_BAY_HEADER_RATIO,
+    HD_BAY_NUMBER_BAND_RATIO,
+    HD_INTERIOR_INSET_MM,
+    hdCardWidthPx,
+  } from "$lib/utils/hd-card";
+  import {
+    layoutRailItems,
+    makeRailSpec,
+    railDeviceSpec,
+    railXStartOf,
+    type RailDeviceSpec,
+  } from "$lib/utils/hd-rail";
+  import {
+    cardIsRemoved,
+    simActionLabel,
+    simCapabilityOf,
+    simStateLabel,
+    simStateOf,
+  } from "$lib/utils/hd-sim-state";
+  import {
+    getRelativeLuminance,
+    hexToRgb,
+  } from "$lib/utils/contrast";
   import PortIndicators from "./PortIndicators.svelte";
   import ContainerSlots from "./ContainerSlots.svelte";
   import {
@@ -57,6 +87,8 @@
     selected: boolean;
     uHeight: number;
     rackWidth: number;
+    /** Physical rack width in mm, used to size HD cards at their fixed width. */
+    rackWidthMm?: number;
     displayMode?: DisplayMode;
     rackView?: RackView;
     showLabelsOnImages?: boolean;
@@ -85,9 +117,27 @@
     dragTargetSlotId?: string | null;
     /** Whether the current drag target slot is valid for the dragged device */
     isDragTargetValid?: boolean;
+    /** HD 导轨拖拽预览：落点起点与器件实际宽度（mm），用于画插入标记与读数 */
+    railDropPreview?: {
+      xStartMM: number;
+      widthMM: number;
+      heightMM: number;
+      fits: boolean;
+    } | null;
     onselect?: (
       event: CustomEvent<{
         deviceId?: string;
+        slug: string;
+        position: number;
+        face: "front" | "rear";
+      }>,
+    ) => void;
+    /** Fired when a container child (e.g. an HD board card) is tapped. The
+     * child UUID lets the existing selection/property/delete chain resolve it
+     * from rack.devices, exactly like a rack-level device. */
+    onchildselect?: (
+      event: CustomEvent<{
+        deviceId: string;
         slug: string;
         position: number;
         face: "front" | "rear";
@@ -121,6 +171,7 @@
     selected,
     uHeight,
     rackWidth,
+    rackWidthMm,
     displayMode = "label",
     rackView = "front",
     showLabelsOnImages = false,
@@ -136,7 +187,9 @@
     isDragOverContainer = false,
     dragTargetSlotId = null,
     isDragTargetValid = false,
+    railDropPreview = null,
     onselect,
+    onchildselect,
     ondragstart: ondragstartProp,
     ondragend: ondragendProp,
     onduplicate,
@@ -302,24 +355,83 @@
   // Container helper: compute slot x offsets and widths for child positioning
   const slotGeometry = $derived.by(() => {
     if (!device.slots?.length)
-      return new SvelteMap<string, { x: number; width: number }>();
+      return new SvelteMap<
+        string,
+        { x: number; width: number; y: number; height: number }
+      >();
 
-    const geometry = new SvelteMap<string, { x: number; width: number }>();
+    const geometry = new SvelteMap<
+      string,
+      { x: number; width: number; y: number; height: number }
+    >();
+    const bayCount = device.slots.filter((s) => s.mountKind === "bay").length;
+    const colW = bayCount > 0 ? deviceWidth / bayCount : deviceWidth;
     let cumulativeX = 0;
 
     for (const slot of device.slots) {
+      if (slot.mountKind === "bay") {
+        // Vertical card cage: 12 columns, each full container height.
+        geometry.set(slot.id, {
+          x: (slot.position?.col ?? 0) * colW,
+          width: colW,
+          y: 0,
+          height: deviceHeight,
+        });
+        continue;
+      }
       const widthFraction = slot.width_fraction ?? 1.0;
       const width = deviceWidth * widthFraction;
-      geometry.set(slot.id, { x: cumulativeX, width });
+      geometry.set(slot.id, {
+        x: cumulativeX,
+        width,
+        y: 0,
+        height: deviceHeight,
+      });
       cumulativeX += width;
     }
 
     return geometry;
   });
 
+  // 选中的子模块最后绘制：SVG 没有 z-index，后绘制的元素天然盖在前面的兄弟节点上，
+  // 这样紫色选中描边不会被右侧相邻模块压住。数据顺序仍以 containerChildDevices 为准。
+  const renderedChildDevices = $derived.by(() => {
+    const list = [...containerChildDevices];
+    const index = list.findIndex(
+      ({ placedDevice }) => placedDevice.id === selectedChildId,
+    );
+    if (index < 0) return list;
+    const [selectedChild] = list.splice(index, 1);
+    if (selectedChild) list.push(selectedChild);
+    return list;
+  });
+
   // Helper to get child device type from library
   function getChildDeviceType(slug: string): DeviceType | undefined {
     return deviceLibrary.find((d) => d.slug === slug);
+  }
+
+  /** Per-light states for an HD board card.
+   *  Bound cards follow their telemetry link; unbound cards fall back to the
+   *  card type's deterministic demo pattern so all four appearances are
+   *  visible without a live data source. */
+  function childLightStates(
+    childId: string,
+    slug: string,
+    count: number,
+  ): LightState[] {
+    const bound = telemetry.bindings.some(
+      (b) => b.asset_kind === "device" && b.asset_id === childId,
+    );
+    if (!bound) return demoLightStates(slug, count);
+    const link = telemetry.runtimes[childId]?.state;
+    const state: LightState =
+      link === "error"
+        ? "fault"
+        : link === "connecting" || link === "degraded"
+          ? "reconnecting"
+          : "normal";
+    return Array.from({ length: count }, () => state);
   }
 
   // Slot display name for a container child, falling back to the raw slot id
@@ -334,6 +446,25 @@
   // Position is 0-indexed from bottom of container, Y is SVG coordinate (origin at top)
   function getChildY(childPosition: number, childUHeight: number): number {
     return deviceHeight - (childPosition + childUHeight) * uHeight;
+  }
+
+  /**
+   * 设备本体上的文字颜色：按背景亮度自适应，深底（如大电源 #23272e）
+   * 用浅色字、浅底用深色字，避免同色系导致文字看不清。
+   * 背景是 CSS 变量（无法解析亮度）时回退到主题 token。
+   */
+  function textOnColour(background: string | undefined | null): string {
+    const fallback = "var(--colour-text-on-device, #ffffff)";
+    if (!background || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(background.trim())) {
+      return fallback;
+    }
+    try {
+      const { r, g, b } = hexToRgb(background.trim());
+      // 相对亮度 > 0.45 视为浅底，用深色字；否则用浅色字。
+      return getRelativeLuminance(r, g, b) > 0.45 ? "#1a1d24" : "#f5f7fa";
+    } catch {
+      return fallback;
+    }
   }
 
   // Calculate available width for centered text (accounting for icon areas)
@@ -377,6 +508,80 @@
   const isContainer = $derived(
     Array.isArray(device.slots) && device.slots.length > 0,
   );
+  const isBayContainer = $derived(
+    isContainer && (device.slots ?? []).some((s) => s.mountKind === "bay"),
+  );
+
+  // ---- HD 导轨架：电源支架 + DIN 轨道；器件按**实际宽度**自动排布（flex 行）----
+  const isRailContainer = $derived(
+    isContainer && (device.slots ?? []).some((s) => s.mountKind === "rail"),
+  );
+
+  const railLayout = $derived.by(() => {
+    if (!isRailContainer) return null;
+    const interiorMM =
+      rackWidthMm && rackWidthMm > 0
+        ? Math.max(0, rackWidthMm - HD_INTERIOR_INSET_MM)
+        : 0;
+    const mmToPx = interiorMM > 0 ? deviceWidth / interiorMM : 0;
+    const items = containerChildDevices
+      .map(({ placedDevice }) => {
+        const spec = railDeviceSpec(
+          getChildDeviceType(placedDevice.device_type),
+        );
+        return spec
+          ? {
+              id: placedDevice.id,
+              spec,
+              xStartMM: railXStartOf(placedDevice),
+            }
+          : null;
+      })
+      .filter(
+        (item): item is {
+          id: string;
+          spec: RailDeviceSpec;
+          xStartMM: number | undefined;
+        } => !!item,
+      );
+    const layout = layoutRailItems(items, makeRailSpec(interiorMM));
+    return { ...layout, mmToPx };
+  });
+
+  // ---- HD 板卡坞 2D 版式（还原参考 SVG）----
+  // 标题写在上方标题带里；每列顶部留一条编号带，板卡从编号带下方开始画，
+  // 因此插卡永远不会盖住槽位编号；卡片按固定物理宽度居中，不随列宽变胖。
+  const pxPerMm = $derived(
+    rackWidthMm && rackWidthMm > 0 ? rackWidth / rackWidthMm : 0,
+  );
+
+  const bayLayout = $derived.by(() => {
+    if (!isBayContainer) return null;
+    const pad = Math.min(4, deviceWidth * 0.012);
+    const headerH = Math.min(
+      16,
+      Math.max(10, deviceHeight * HD_BAY_HEADER_RATIO),
+    );
+    const cellTop = headerH + 1;
+    // 子设备名称已迁到左侧标注列，坞体不再留底部标签带。
+    const cellBottom = deviceHeight - pad - 1;
+    const cellH = Math.max(8, cellBottom - cellTop);
+    const numBand = Math.min(
+      16,
+      Math.max(8, cellH * HD_BAY_NUMBER_BAND_RATIO),
+    );
+    const cardTop = cellTop + numBand;
+    const cardH = Math.max(6, cellBottom - cardTop - 1);
+    return {
+      pad,
+      headerH,
+      cellTop,
+      cellH,
+      numBand,
+      cardTop,
+      cardH,
+    };
+  });
 
   // Aria label for accessibility - includes container hierarchy for child devices
   const ariaLabel = $derived.by(() => {
@@ -427,9 +632,110 @@
   }
 
   // Pointer Events for unified mouse/touch handling (fixes Safari foreignObject bug #397)
+  // ---- 容器子设备（HD 板卡等）的拖拽 ----
+  // 子设备要能像普通模块一样被拖到别的卡槽：走与父设备同一套
+  // rackula:dragmove / dragend 事件 + setCurrentDragData，落点由
+  // rack-drop-handlers 的 container-drop 分支处理（先放新槽、再删源）。
+  // 监听挂在 document 上而不是子元素上：拖动时指针会离开卡片落到别的槽位，
+  // 依赖 SVG <g> 的指针捕获并不可靠。
+  let childDragCleanup: (() => void) | null = null;
+
+  function handleChildPointerDown(
+    event: PointerEvent,
+    child: PlacedDevice,
+    childType: DeviceType,
+    originalIndex: number,
+  ): void {
+    if (!event.isPrimary) return;
+    // Middle mouse is reserved for canvas panning; never start device selection/drag.
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    event.stopPropagation();
+    childDragCleanup?.();
+
+    const startX = event.clientX;
+    const startY = event.clientY;
+    let dragging = false;
+
+    const onMove = (moveEvent: PointerEvent) => {
+      if (!dragging) {
+        if (
+          Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) <
+          DRAG_THRESHOLD
+        ) {
+          return;
+        }
+        dragging = true;
+        setCurrentDragData(
+          createRackDeviceDragData(childType, rackId, originalIndex),
+        );
+        showDragTooltip(childType, moveEvent.clientX, moveEvent.clientY);
+        ondragstartProp?.(
+          new CustomEvent("dragstart", {
+            detail: { rackId, deviceIndex: originalIndex },
+          }),
+        );
+      }
+      updateDragTooltipPosition(moveEvent.clientX, moveEvent.clientY);
+      document.dispatchEvent(
+        new CustomEvent("rackula:dragmove", {
+          detail: {
+            clientX: moveEvent.clientX,
+            clientY: moveEvent.clientY,
+            device: childType,
+            rackId,
+            deviceIndex: originalIndex,
+          },
+        }),
+      );
+    };
+
+    const finish = (commit: boolean) => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerup", onUp);
+      document.removeEventListener("pointercancel", onCancel);
+      childDragCleanup = null;
+      if (!dragging) return;
+      if (commit) {
+        document.dispatchEvent(
+          new CustomEvent("rackula:dragend", {
+            detail: {
+              clientX: lastX,
+              clientY: lastY,
+              device: childType,
+              rackId,
+              deviceIndex: originalIndex,
+            },
+          }),
+        );
+      } else {
+        document.dispatchEvent(new CustomEvent("rackula:dragcancel"));
+      }
+      setCurrentDragData(null);
+      hideDragTooltip();
+      ondragendProp?.();
+    };
+
+    let lastX = startX;
+    let lastY = startY;
+    const onUp = (upEvent: PointerEvent) => {
+      lastX = upEvent.clientX;
+      lastY = upEvent.clientY;
+      finish(true);
+    };
+    const onCancel = () => finish(false);
+
+    document.addEventListener("pointermove", onMove);
+    document.addEventListener("pointerup", onUp);
+    document.addEventListener("pointercancel", onCancel);
+    childDragCleanup = () => finish(false);
+    void child;
+  }
+
   function handlePointerDown(event: PointerEvent) {
     // Only handle primary pointer (left mouse button or first touch)
     if (!event.isPrimary) return;
+    // Middle mouse is reserved for canvas panning; never start device selection/drag.
+    if (event.pointerType === "mouse" && event.button !== 0) return;
 
     // Don't interfere with port clicks
     const target = event.target as Element;
@@ -830,8 +1136,9 @@
         y={(deviceHeight - 14) / 2}
       />
     {/if}
-  {:else}
-    <!-- Device name (centered, auto-sized) -->
+  {:else if !isBayContainer}
+    <!-- Device name (centered, auto-sized). Bay frames draw their title in the
+         header band above the slot well instead, so it never sits on a card. -->
     <text
       class="device-name"
       x={deviceWidth / 2}
@@ -881,84 +1188,400 @@
     />
   {/if}
 
-  <!-- Container slot grid (shown when selected OR during drag-over) -->
-  {#if isContainer && (selected || isDragOverContainer)}
-    <ContainerSlots
-      containerType={device}
-      containerWidth={deviceWidth}
-      containerHeight={deviceHeight}
-      selectedSlotId={null}
-      dropTargetSlotId={isDragOverContainer ? dragTargetSlotId : null}
-      isValidDropTarget={isDragTargetValid}
-    />
+  <!-- HD board cage: title above the well, slot numbers in their own band, and
+       vacancy hints in the card area — always visible so the layout reads like
+       the reference diagram (01..12, "空" in unfilled columns). -->
+  {#if isBayContainer && bayLayout}
+    <g class="bay-slot-hints" role="presentation">
+      <text
+        class="bay-title"
+        x={deviceWidth / 2}
+        y={bayLayout.headerH / 2}
+        text-anchor="middle"
+        dominant-baseline="middle"
+      >{displayName}</text>
+      <!-- recessed card well: inset from the frame edge, dark slots with
+           a visible border so the cage reads like the reference diagram -->
+      <rect
+        class="bay-well-frame"
+        x={bayLayout.pad}
+        y={bayLayout.cellTop}
+        width={deviceWidth - bayLayout.pad * 2}
+        height={bayLayout.cellH}
+        rx="3"
+      />
+      {#each device.slots ?? [] as slot, si (slot.id)}
+        {@const geo = slotGeometry.get(slot.id)}
+        {#if geo}
+          <rect
+            class="bay-well-cell"
+            x={geo.x + 0.5}
+            y={bayLayout.cellTop}
+            width={Math.max(1, geo.width - 1)}
+            height={bayLayout.cellH}
+            rx="2"
+          />
+          <text
+            class="bay-slot-number"
+            x={geo.x + geo.width / 2}
+            y={bayLayout.cellTop + bayLayout.numBand * 0.68}
+            text-anchor="middle"
+            font-size={Math.min(10, bayLayout.numBand * 0.7)}
+          >{String(si + 1).padStart(2, "0")}</text>
+        {/if}
+      {/each}
+      <!-- 子设备名 / 空槽「未插入」统一由左侧 AnnotationColumn 绘制，坞体本体不再画标签带。 -->
+    </g>
+  {/if}
+
+  <!-- HD 导轨架：电源支架（蓝色安装板）+ DIN 轨道。器件按实际宽度排在轨道上，
+       位置由 utils/hd-rail.ts 推导（相对导轨的毫米坐标 → 像素）。 -->
+  {#if isRailContainer && railLayout}
+    {@const railH = Math.max(3, 35 * railLayout.mmToPx)}
+    {@const marginPx = railLayout.spec.marginEndMM * railLayout.mmToPx}
+    {@const railLabelH = Math.max(8, Math.min(15, deviceHeight * 0.16))}
+    <g class="rail-frame" role="presentation">
+      <rect
+        class="rail-plate"
+        x="1"
+        y="1"
+        width={deviceWidth - 2}
+        height={deviceHeight - 2}
+        rx="2"
+      />
+      <!-- 导轨架文字标签：架体顶部标题带（与板卡坞标题带同一位置语义） -->
+      <rect
+        class="rail-label-band"
+        x="1"
+        y="1"
+        width={deviceWidth - 2}
+        height={railLabelH}
+        rx="2"
+      />
+      <text
+        class="rail-label-text"
+        x={deviceWidth / 2}
+        y={1 + railLabelH * 0.72}
+        text-anchor="middle"
+        font-size={Math.max(7, Math.min(11, railLabelH * 0.72))}
+      >{deviceName}</text>
+      <rect
+        class="rail-din"
+        x={marginPx}
+        y={deviceHeight / 2 - railH / 2}
+        width={Math.max(2, deviceWidth - marginPx * 2)}
+        height={railH}
+        rx="1"
+      />
+      <rect
+        class="rail-din-slot"
+        x={marginPx}
+        y={deviceHeight / 2 - railH * 0.18}
+        width={Math.max(2, deviceWidth - marginPx * 2)}
+        height={railH * 0.36}
+      />
+      {#if railLayout.overflow}
+        <text
+          class="rail-overflow"
+          x={deviceWidth / 2}
+          y={railLabelH + 8}
+          text-anchor="middle"
+        >超出导轨 {Math.round(railLayout.overflowMM)}mm</text>
+      {/if}
+      <!-- 拖拽预览：按器件实际宽度画出落点，并标出宽度 / 起始坐标；放不下时标红 -->
+      {#if isDragOverContainer && railDropPreview}
+        {@const ghostX = railDropPreview.xStartMM * railLayout.mmToPx}
+        {@const ghostW = Math.max(1.5, railDropPreview.widthMM * railLayout.mmToPx)}
+        {@const ghostH = Math.max(
+          4,
+          Math.min(
+            deviceHeight - 2,
+            railDropPreview.heightMM * railLayout.mmToPx,
+          ),
+        )}
+        <rect
+          class="rail-ghost"
+          class:invalid={!railDropPreview.fits}
+          x={ghostX}
+          y={(deviceHeight - ghostH) / 2}
+          width={ghostW}
+          height={ghostH}
+          rx="1.5"
+        />
+        <text
+          class="rail-ghost-label"
+          class:invalid={!railDropPreview.fits}
+          x="3"
+          y={railLabelH + 8}
+          text-anchor="start"
+        >{railDropPreview.fits
+          ? `宽 ${Math.round(railDropPreview.widthMM)}mm · 起点 ${Math.round(railDropPreview.xStartMM)}mm`
+          : `放不下：需要 ${Math.round(railDropPreview.widthMM)}mm`}</text>
+      {/if}
+    </g>
+  {/if}
+
+  <!-- Container slot grid (shown when selected OR during drag-over). Bay frames
+       sit below the title band, so the overlay is offset and shortened to
+       match the cells drawn above. Rails have no cell grid at all: what fits is
+       decided by device widths, so nothing is drawn here. -->
+  {#if isContainer && !isRailContainer && (selected || isDragOverContainer)}
+    <g transform="translate(0, {bayLayout ? bayLayout.cellTop : 0})">
+      <ContainerSlots
+        containerType={device}
+        containerWidth={deviceWidth}
+        containerHeight={bayLayout ? bayLayout.cellH : deviceHeight}
+        selectedSlotId={null}
+        dropTargetSlotId={isDragOverContainer ? dragTargetSlotId : null}
+        isValidDropTarget={isDragTargetValid}
+      />
+    </g>
   {/if}
 
   <!-- Container children: devices placed inside this container's slots -->
   {#if isContainer && containerChildDevices.length > 0}
     <g class="container-children">
-      {#each containerChildDevices as { placedDevice: child } (child.id)}
+      {#each renderedChildDevices as { placedDevice: child, originalIndex } (child.id)}
         {@const childType = getChildDeviceType(child.device_type)}
         {@const slotGeo = child.slot_id
           ? slotGeometry.get(child.slot_id)
           : undefined}
-        {#if childType && slotGeo}
-          {@const childHeight = childType.u_height * uHeight}
-          {@const childY = getChildY(child.position, childType.u_height)}
-          {@const childWidth = slotGeo.width}
-          {@const childX = slotGeo.x}
+        {@const railItem = railLayout?.items.find((i) => i.id === child.id)}
+        {#if childType && (railItem || slotGeo)}
+          {@const isBayCard =
+            child.device_type.startsWith("hd-card-") &&
+            device.slots?.some((s) => s.mountKind === "bay")}
+          {@const bay = isBayCard ? bayLayout : null}
+          {@const childHeight = railItem
+            ? railItem.spec.hMM * (railLayout?.mmToPx ?? 0)
+            : bay
+              ? bay.cardH
+              : childType.u_height * uHeight}
+          {@const childY = railItem
+            ? (deviceHeight - childHeight) / 2
+            : bay
+              ? bay.cardTop
+              : getChildY(child.position, childType.u_height)}
+          {@const childWidth = railItem
+            ? railItem.spec.wMM * (railLayout?.mmToPx ?? 0)
+            : (slotGeo?.width ?? 0)}
+          {@const childX = railItem
+            ? railItem.xStartMM * (railLayout?.mmToPx ?? 0)
+            : (slotGeo?.x ?? 0)}
+          <!-- 板卡宽度固定（物理尺寸换算成像素），在列内居中；列很窄时按列宽夹紧 -->
+          {@const cardW = bay ? hdCardWidthPx(childWidth, pxPerMm) : childWidth - 4}
+          {@const cardX = bay ? (childWidth - cardW) / 2 : 2}
+          <!-- 导轨器件：本体就是它的实际宽高，不内缩 -->
+          {@const rectX = railItem ? 0 : cardX}
+          {@const rectW = railItem ? childWidth : cardW}
+          {@const rectY = railItem || isBayCard ? 0 : 1}
+          {@const rectH = railItem || isBayCard ? childHeight : childHeight - 2}
           {@const childColour =
             child.colour_override ??
-            childType.colour ??
+            // 老布局里板卡类型 colour 还是统一的 other 色；
+            // 这里按型号兜底，保证不同板卡一眼能分清，用户手动覆盖仍优先。
+            (isBayCard
+              ? (findBoardCardType(child.device_type)?.colour ?? childType.colour)
+              : childType.colour) ??
             "var(--colour-device-default)"}
           {@const childName = child.name ?? childType.model ?? childType.slug}
           {@const isChildSelected = selectedChildId === child.id}
           {@const slotName = getSlotName(child.slot_id)}
-          {@const childAriaLabel = `${childName}, ${childType.u_height}U ${childType.category} in ${slotName} of ${displayName} at U${positionHuman}`}
+          {@const simCapability = simCapabilityOf(childType, child.device_type)}
+          {@const simState = simStateOf(child)}
+          {@const isRemovedCard = isBayCard && cardIsRemoved(child)}
+          {@const simAction = simActionLabel(simCapability, simState)}
+          {@const childAriaLabel = `${childName}, ${childType.u_height}U ${childType.category} in ${slotName} of ${displayName} at U${positionHuman}${simAction ? `, ${simAction}` : ""}`}
           <g
             class="container-child"
             class:selected={isChildSelected}
+            class:removed={isRemovedCard}
+            data-device-uuid={child.id}
+            data-device-face={currentFace}
+            data-container-child="true"
             transform="translate({childX}, {childY})"
-            role="img"
+            role="button"
+            tabindex="0"
             aria-label={childAriaLabel}
+            onclick={(e) => {
+              e.stopPropagation();
+              onchildselect?.(
+                new CustomEvent("childselect", {
+                  detail: {
+                    deviceId: child.id,
+                    slug: child.device_type,
+                    position: child.position,
+                    face: currentFace,
+                  },
+                }),
+              );
+            }}
+            onpointerdown={(e) =>
+              handleChildPointerDown(e, child, childType, originalIndex)}
+            onkeydown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                e.stopPropagation();
+                onchildselect?.(
+                  new CustomEvent("childselect", {
+                    detail: {
+                      deviceId: child.id,
+                      slug: child.device_type,
+                      position: child.position,
+                      face: currentFace,
+                    },
+                  }),
+                );
+              }
+            }}
           >
-            <!-- Child device rectangle -->
+            <!-- Child device rectangle. HD cards sit inside the card area of
+                 their column (below the number band) at a fixed width, so they
+                 never cover the slot number nor spill into a neighbour column;
+                 non-HD children keep the original geometry. -->
             <rect
               class="child-device-rect"
-              x={2}
-              y={1}
-              width={childWidth - 4}
-              height={childHeight - 2}
+              class:card-inset={isBayCard}
+              x={rectX}
+              y={rectY}
+              width={rectW}
+              height={rectH}
               fill={childColour}
               rx="2"
               ry="2"
             />
+            <!-- HD board-card light array: one dot per labelled light, colour
+                 driven by the card's own telemetry binding (demo pattern when
+                 unbound, so every state is visible). -->
+            {#if isBayCard && !isRemovedCard}
+              {@const board = findBoardCardType(child.device_type)}
+              {#if board}
+                {@const lampStates = childLightStates(child.id, child.device_type, board.lights.length)}
+                <g class="card-lights" role="img" aria-label="{board.lights.length} 个指示灯">
+                  {#each board.lights as lamp, li (lamp.id)}
+                    {@const lampState = lampStates[li] ?? "offline"}
+                    <circle
+                      class="card-lamp {lampState}"
+                      cx={cardX + cardW - 2.5}
+                      cy={4 + li * 4}
+                      r={Math.min(1.6, cardW * 0.08)}
+                      fill={lightColourHex(lampState)}
+                      opacity={lampState === "offline" ? 0.45 : 1}
+                    >
+                      <title>{lamp.label}</title>
+                    </circle>
+                  {/each}
+                </g>
+              {/if}
+            {/if}
             <!-- Selection highlight -->
             {#if isChildSelected}
-              <rect
-                class="child-selection-highlight"
-                x={0}
-                y={0}
-                width={childWidth}
-                height={childHeight}
-                fill="none"
-                stroke="var(--colour-selection)"
-                stroke-width="2"
-                rx="3"
-                ry="3"
-              />
+              {#if isBayCard}
+                <rect
+                  class="child-selection-highlight card-selected"
+                  x={cardX - 1}
+                  y={-1}
+                  width={cardW + 2}
+                  height={childHeight + 2}
+                  fill="none"
+                  rx="3"
+                  ry="3"
+                />
+              {:else}
+                <rect
+                  class="child-selection-highlight"
+                  x={rectX - 1}
+                  y={rectY - 1}
+                  width={rectW + 2}
+                  height={rectH + 2}
+                  fill="none"
+                  stroke="var(--colour-selection)"
+                  stroke-width="2"
+                  rx="3"
+                  ry="3"
+                />
+              {/if}
             {/if}
-            <!-- Child device label -->
-            <text
-              class="child-device-label"
-              x={childWidth / 2}
-              y={childHeight / 2}
-              text-anchor="middle"
-              dominant-baseline="middle"
-              font-size={Math.min(11, childHeight * 0.6)}
-              fill="var(--colour-text-on-device)"
-            >
-              {childName.length > 12 ? childName.slice(0, 10) + "…" : childName}
-            </text>
+            <!-- HD 板卡恢复卡面逐字竖排型号；左侧标注列只承担槽位清单，
+                 不再用坞体底部横排文字替代板卡身份标识。 -->
+            {#if isBayCard && isRemovedCard}
+              <text
+                class="child-device-label card-removed-label"
+                x={cardX + cardW / 2}
+                y={childHeight / 2}
+                text-anchor="middle"
+                dominant-baseline="middle"
+                font-size={Math.max(4, Math.min(9, cardW * 0.28))}
+                fill={textOnColour(childColour)}
+              >已拔出</text>
+            {:else if isBayCard}
+              {@const cardGlyphs = Array.from(childName).filter((ch) => ch !== " ")}
+              {@const cardLineH = Math.max(3.2, Math.min(9, (childHeight - 4) / Math.max(cardGlyphs.length, 1)))}
+              {@const cardFont = Math.max(3, Math.min(cardLineH * 0.9, cardW * 0.7, 9))}
+              <text
+                class="child-device-label card-vertical-label"
+                x={cardX + cardW / 2}
+                y={Math.max(cardFont, (childHeight - cardLineH * (cardGlyphs.length - 1)) / 2)}
+                text-anchor="middle"
+                font-size={cardFont}
+                fill={textOnColour(childColour)}
+              >
+                {#each cardGlyphs as glyph, gi (gi)}
+                  <tspan x={cardX + cardW / 2} dy={gi === 0 ? 0 : cardLineH}>{glyph}</tspan>
+                {/each}
+              </text>
+            {:else if railItem}
+              <!-- 导轨器件必须显示名字：宽得下就横排，窄（如空开 35.9mm）就逐字竖排 -->
+              {@const railGlyphs = Array.from(childName).filter((ch) => ch !== " ")}
+              {#if rectW >= 30 && railGlyphs.length <= 4}
+                <text
+                  class="child-device-label"
+                  x={rectW / 2}
+                  y={rectH / 2}
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                  font-size={Math.min(11, rectW * 0.28, rectH * 0.4)}
+                  fill={textOnColour(childColour)}
+                >{railGlyphs.join("")}</text>
+              {:else}
+                {@const railLineH = Math.max(3.4, Math.min(9, (rectH - 3) / Math.max(railGlyphs.length, 1)))}
+                {@const railFont = Math.max(3, Math.min(railLineH * 0.9, rectW * 0.8, 9))}
+                <text
+                  class="child-device-label rail-vertical-label"
+                  x={rectW / 2}
+                  y={Math.max(railFont, (rectH - railLineH * (railGlyphs.length - 1)) / 2)}
+                  text-anchor="middle"
+                  font-size={railFont}
+                  fill={textOnColour(childColour)}
+                >
+                  {#each railGlyphs as glyph, gi (gi)}
+                    <tspan x={rectW / 2} dy={gi === 0 ? 0 : railLineH}>{glyph}</tspan>
+                  {/each}
+                </text>
+              {/if}
+            {:else}
+              <text
+                class="child-device-label"
+                x={childWidth / 2}
+                y={childHeight / 2}
+                text-anchor="middle"
+                dominant-baseline="middle"
+                font-size={Math.min(11, childHeight * 0.6)}
+                fill={textOnColour(childColour)}
+              >
+                {childName.length > 12 ? childName.slice(0, 10) + "…" : childName}
+              </text>
+            {/if}
+            {#if simCapability === "switch"}
+              <circle
+                class="sim-state-dot {simState.on === false ? 'off' : 'on'}"
+                cx={rectW - 3}
+                cy={3}
+                r={2.2}
+              >
+                <title>{simStateLabel(simCapability, simState) ?? ""}</title>
+              </circle>
+            {/if}
           </g>
         {/if}
         {/each}
@@ -1143,6 +1766,19 @@
     pointer-events: auto;
   }
 
+  /* 点击 <g tabindex="0"> 会拿到浏览器默认焦点轮廓（表现为白色外框），
+     与紫色选中描边叠成双框。统一去掉系统轮廓，焦点只用主题色表达。 */
+  .container-child:focus,
+  .container-child:focus-visible {
+    outline: none;
+  }
+
+  .container-child:focus .child-device-rect,
+  .container-child:focus-visible .child-device-rect {
+    stroke: var(--colour-selection);
+    stroke-width: 1.5;
+  }
+
   .child-device-rect {
     stroke: var(--neutral-600);
     stroke-width: 0.5;
@@ -1157,8 +1793,77 @@
     filter: brightness(1.05);
   }
 
+  /* 板卡拔出：保留槽位可点，但视觉上半透明并明示「已拔出」。 */
+  .container-child.removed {
+    opacity: 0.38;
+  }
+
+  .card-removed-label {
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+  }
+
+  /* 空开两态指示点：绿=合闸，灰=分闸。 */
+  .sim-state-dot.on {
+    fill: #3ddc84;
+  }
+
+  .sim-state-dot.off {
+    fill: var(--neutral-500);
+  }
+
+  .sim-state-dot {
+    stroke: rgba(8, 10, 18, 0.55);
+    stroke-width: 0.4;
+  }
+
+  /* HD board card: fixed-width card inside its column's card area, outlined so
+     adjacent cards stay easy to tell apart and grab for dragging. */
+  .child-device-rect.card-inset {
+    /* 不用白色描边：之前选中卡片时会被误读成第二层白色选中框。 */
+    stroke: rgba(8, 10, 18, 0.45);
+    stroke-width: 0.6;
+  }
+
+  /* HD 板卡指示灯：故障红灯快闪、重连绿灯慢闪（与 3D 灯态一致）。 */
+  .card-lamp.fault {
+    animation: hd-lamp-blink 0.5s steps(2, jump-none) infinite;
+  }
+
+  .card-lamp.reconnecting {
+    animation: hd-lamp-blink 1s steps(2, jump-none) infinite;
+  }
+
+  @keyframes hd-lamp-blink {
+    50% {
+      opacity: 0.2;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card-lamp.fault,
+    .card-lamp.reconnecting {
+      animation: none;
+    }
+  }
+
+  .container-child {
+    cursor: grab;
+  }
+
+  .container-child:active {
+    cursor: grabbing;
+  }
+
   .child-selection-highlight {
     pointer-events: none;
+  }
+
+  .child-selection-highlight.card-selected {
+    stroke: var(--colour-selection);
+    stroke-width: 1.5;
+    filter: drop-shadow(0 0 3px var(--colour-selection));
   }
 
   .child-device-label {
@@ -1168,6 +1873,106 @@
     user-select: none;
     text-shadow: 0 1px 1px rgba(0, 0, 0, 0.3);
   }
+
+  /* HD 导轨架：电源支架（蓝色安装板）+ DIN 轨道。器件按真实宽度排在轨道上。 */
+  .rail-frame {
+    pointer-events: none;
+  }
+
+  .rail-plate {
+    fill: #2456a8;
+    stroke: #16386e;
+    stroke-width: 1;
+  }
+
+  .rail-label-band {
+    fill: rgba(10, 20, 45, 0.55);
+    stroke: rgba(160, 190, 240, 0.35);
+    stroke-width: 0.5;
+  }
+
+  .rail-label-text {
+    fill: #e8eaee;
+    font-weight: 600;
+    user-select: none;
+  }
+
+  .rail-din {
+    fill: #b8bec9;
+    stroke: #7d8492;
+    stroke-width: 0.5;
+  }
+
+  .rail-din-slot {
+    fill: #8d94a3;
+  }
+
+  .rail-overflow {
+    fill: #ff5555;
+    font-size: 9px;
+    font-weight: 600;
+    user-select: none;
+  }
+
+  /* 导轨拖拽预览：绿色 = 放得下（只是提示，不占用），红色 = 放不下 */
+  .rail-ghost {
+    fill: rgba(61, 220, 132, 0.28);
+    stroke: #3ddc84;
+    stroke-width: 1;
+    stroke-dasharray: 3 2;
+  }
+
+  .rail-ghost.invalid {
+    fill: rgba(255, 85, 85, 0.28);
+    stroke: #ff5555;
+  }
+
+  .rail-ghost-label {
+    fill: #e8eaee;
+    font-size: 9px;
+    font-weight: 600;
+    user-select: none;
+    paint-order: stroke;
+    stroke: rgba(10, 12, 16, 0.85);
+    stroke-width: 2.5px;
+  }
+
+  .rail-ghost-label.invalid {
+    fill: #ff5555;
+  }
+
+  .bay-slot-hints {
+    pointer-events: none;
+  }
+
+  /* 板卡坞标题：写在槽位区上方的标题带里 */
+  .bay-title {
+    fill: var(--colour-text-on-device, #ffffff);
+    font-size: 10px;
+    font-weight: 600;
+    user-select: none;
+  }
+
+  .bay-well-frame {
+    fill: rgba(10, 6, 24, 0.35);
+    stroke: rgba(160, 120, 230, 0.45);
+    stroke-width: 1;
+  }
+
+  .bay-well-cell {
+    fill: rgba(8, 5, 20, 0.55);
+    stroke: rgba(150, 110, 220, 0.42);
+    stroke-width: 0.8;
+  }
+
+  .bay-slot-number {
+    fill: #d9c6f5;
+    font-size: 10px;
+    font-weight: 700;
+    user-select: none;
+  }
+
+  /* 子设备名 / 空槽文字已迁移到左侧 AnnotationColumn，坞体本体不再画标签带。 */
 
   /* ---------------- 数据绑定状态指示灯 ---------------- */
   .binding-badge {

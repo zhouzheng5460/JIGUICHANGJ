@@ -248,7 +248,8 @@
     }
     // Mirror Rack's guards so a post-pan synthetic click or a click during
     // device placement does not select the rack from its chrome.
-    if (canvasStore.isPanning || placementStore.isPlacing) return;
+    if (event.button !== 0 || canvasStore.isPanning || placementStore.isPlacing)
+      return;
     handleSelect();
   }
 

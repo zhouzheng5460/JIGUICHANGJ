@@ -25,6 +25,9 @@ import {
   moveSelectedDeviceUp,
   moveSelectedDeviceDown,
   moveSelectedDeviceToSlot,
+  moveSelectedContainerChild,
+  toggleSelectedDeviceSimState,
+  toggleSelectedDeviceLanPort,
   duplicateSelection,
   flipSelectedDeviceFace,
   moveSelectedRack,
@@ -238,6 +241,34 @@ export function createActionDispatch(): ActionDispatch {
     "move-device-slot": () => {
       if (getUIStore().readOnly) return;
       moveSelectedDeviceToSlot();
+    },
+    "move-container-child-left": () => {
+      if (getUIStore().readOnly) return;
+      moveSelectedContainerChild(-1);
+    },
+    "move-container-child-right": () => {
+      if (getUIStore().readOnly) return;
+      moveSelectedContainerChild(1);
+    },
+    "toggle-sim-state": () => {
+      if (getUIStore().readOnly) return;
+      toggleSelectedDeviceSimState();
+    },
+    "toggle-lan-port-0": () => {
+      if (getUIStore().readOnly) return;
+      toggleSelectedDeviceLanPort(0);
+    },
+    "toggle-lan-port-1": () => {
+      if (getUIStore().readOnly) return;
+      toggleSelectedDeviceLanPort(1);
+    },
+    "toggle-lan-port-2": () => {
+      if (getUIStore().readOnly) return;
+      toggleSelectedDeviceLanPort(2);
+    },
+    "toggle-lan-port-3": () => {
+      if (getUIStore().readOnly) return;
+      toggleSelectedDeviceLanPort(3);
     },
     "duplicate-selection": () => {
       if (getUIStore().readOnly) return;

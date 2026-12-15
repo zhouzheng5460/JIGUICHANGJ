@@ -21,7 +21,10 @@
   import { getUIStore } from "$lib/stores/ui.svelte";
   import { getPlacementStore } from "$lib/stores/placement.svelte";
   import { getStorageMode } from "$lib/storage";
-  import { canMoveSelectedDeviceSlot } from "$lib/actions/selection-actions";
+  import {
+    canMoveSelectedDeviceSlot,
+    getSelectedDeviceSimState,
+  } from "$lib/actions/selection-actions";
   import {
     getPaletteSearchCommands,
     getPaletteEmptyState,
@@ -69,6 +72,8 @@
   // Live enable context for gating selection (and rack-dependent) commands.
   // readOnly is included so that mutation commands are suppressed in the palette
   // command list while the lock is active, matching the visual affordance.
+  const paletteSimState = $derived(getSelectedDeviceSimState());
+
   const ctx = $derived<ActionEnabledContext>({
     hasSelection: selectionStore.hasSelection,
     isDeviceSelected: selectionStore.isDeviceSelected,
@@ -79,6 +84,9 @@
     hasMultipleRacks: layoutStore.rackCount >= 2,
     mode: getStorageMode(),
     canMoveDeviceSlot: canMoveSelectedDeviceSlot(),
+    simCapability: paletteSimState.capability,
+    simOn: paletteSimState.state.on,
+    simRemoved: paletteSimState.state.removed,
     readOnly: uiStore.readOnly,
   });
 

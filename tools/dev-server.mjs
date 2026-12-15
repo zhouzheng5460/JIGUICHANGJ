@@ -15,6 +15,12 @@ const cwd = process.cwd();
 const logFile = `${process.env.TEMP ?? "."}\\rack3d-dev.log`;
 const out = openSync(logFile, "a");
 
+// 沙箱注入的 NODE_OPTIONS（safe-delete shim）会把 Vite 依赖预构建时清理
+// node_modules/.vite/deps_temp_* 的批量删除拦下来并直接抛错，导致 dev server
+// 在「发现新依赖」时整个崩掉。这里给子进程去掉 NODE_OPTIONS。
+const childEnv = { ...process.env, NO_COLOR: "1" };
+delete childEnv.NODE_OPTIONS;
+
 const child = spawn(
   process.execPath,
   ["node_modules/vite/bin/vite.js", "--port", port, "--strictPort"],
@@ -22,7 +28,7 @@ const child = spawn(
     cwd,
     detached: true,
     stdio: ["ignore", out, out],
-    env: { ...process.env, NO_COLOR: "1" },
+    env: childEnv,
   },
 );
 

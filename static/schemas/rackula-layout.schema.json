@@ -440,6 +440,14 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "mountKind": {
+                  "enum": [
+                    "rail",
+                    "bay",
+                    "blank"
+                  ],
+                  "type": "string"
+                },
                 "name": {
                   "maxLength": 100,
                   "type": "string"
@@ -762,13 +770,22 @@
           },
           "type": "array"
         },
+        "door_type": {
+          "default": "single",
+          "enum": [
+            "single",
+            "double"
+          ],
+          "type": "string"
+        },
         "form_factor": {
           "enum": [
             "2-post",
             "4-post",
             "4-post-cabinet",
             "wall-mount",
-            "open-frame"
+            "open-frame",
+            "hd"
           ],
           "type": "string"
         },
@@ -776,6 +793,10 @@
           "maximum": 100,
           "minimum": 1,
           "type": "integer"
+        },
+        "height_mm": {
+          "exclusiveMinimum": 0,
+          "type": "number"
         },
         "id": {
           "minLength": 1,
@@ -823,6 +844,10 @@
               "type": "number"
             }
           ]
+        },
+        "width_mm": {
+          "exclusiveMinimum": 0,
+          "type": "number"
         }
       },
       "required": [
@@ -1074,13 +1099,22 @@
             },
             "type": "array"
           },
+          "door_type": {
+            "default": "single",
+            "enum": [
+              "single",
+              "double"
+            ],
+            "type": "string"
+          },
           "form_factor": {
             "enum": [
               "2-post",
               "4-post",
               "4-post-cabinet",
               "wall-mount",
-              "open-frame"
+              "open-frame",
+              "hd"
             ],
             "type": "string"
           },
@@ -1088,6 +1122,10 @@
             "maximum": 100,
             "minimum": 1,
             "type": "integer"
+          },
+          "height_mm": {
+            "exclusiveMinimum": 0,
+            "type": "number"
           },
           "id": {
             "minLength": 1,
@@ -1135,6 +1173,10 @@
                 "type": "number"
               }
             ]
+          },
+          "width_mm": {
+            "exclusiveMinimum": 0,
+            "type": "number"
           }
         },
         "required": [

@@ -19,6 +19,40 @@ import type {
 import { UNITS_PER_U, heightToInternalUnits } from "$lib/utils/position";
 import { findDeviceType } from "$lib/utils/device-lookup";
 import { effectiveFace } from "./effective-face";
+import { isHdRack, computeBeamRanges } from "./hd-frame";
+import {
+  isRailFrameType,
+  makeRailSpec,
+  railCanAppend,
+  railDeviceSpec,
+  railXStartOf,
+  type RailItemInput,
+} from "./hd-rail";
+import { rackWidthMm } from "$lib/three/rack-dimensions";
+import { HD_INTERIOR_INSET_MM } from "./hd-card";
+
+/** 导轨有效长度（mm）= 机柜内部宽度。 */
+export function railLengthMm(rack: Rack): number {
+  return Math.max(0, rackWidthMm(rack) - HD_INTERIOR_INSET_MM);
+}
+
+/** 当前挂在某条导轨上的器件（按 rack.devices 顺序 = 导轨上的顺序）。 */
+export function railItemsOf(
+  rack: Rack,
+  containerId: string,
+  deviceLibrary: DeviceType[],
+  excludeDeviceId?: string,
+): RailItemInput[] {
+  const items: RailItemInput[] = [];
+  for (const device of rack.devices) {
+    if (device.container_id !== containerId) continue;
+    if (excludeDeviceId && device.id === excludeDeviceId) continue;
+    const spec = railDeviceSpec(findDeviceType(device.device_type, deviceLibrary));
+    if (!spec) continue;
+    items.push({ id: device.id, spec, xStartMM: railXStartOf(device) });
+  }
+  return items;
+}
 
 /**
  * Check if a placed device is a container child.
@@ -143,6 +177,32 @@ export function canPlaceDevice(
   // go through canPlaceInContainer, so this only ever guards rail placements.
   if (!isWholeURailPosition(targetPosition)) {
     return false;
+  }
+
+  // HD cabinets: 2U crossbeams exist only between actually placed layout
+  // frames. Layout frames themselves span beams by design and are exempt.
+  if (isHdRack(rack)) {
+    // 6U/12U devices are the layout frames themselves; they span beams.
+    const isLayoutFrame = deviceHeight >= 6;
+    if (!isLayoutFrame) {
+      const frames = rack.devices
+        .filter((pd) => {
+          if (!pd.device_type.startsWith("hd-frame-")) return false;
+          const t = deviceLibrary.find((d) => d.slug === pd.device_type);
+          return !!t && !!t.slots?.length;
+        })
+        .map((pd) => ({
+          bottomU: pd.position / UNITS_PER_U + 1,
+          heightU:
+            deviceLibrary.find((d) => d.slug === pd.device_type)?.u_height ?? 6,
+        }));
+      const beams = computeBeamRanges(frames);
+      const startU = targetPosition / UNITS_PER_U + 1;
+      const endU = startU + deviceHeight - 1;
+      if (beams.some((b) => startU <= b.top && endU >= b.bottom)) {
+        return false;
+      }
+    }
   }
 
   // Device must fit within rack height (convert rack height to internal units)
@@ -368,6 +428,17 @@ export function snapToNearestValidPosition(
  * @returns true if device fits and is allowed, false otherwise
  */
 export function canPlaceInSlot(childType: DeviceType, slot: Slot): boolean {
+  // ---- HD layout frame slots: mountKind governs compatibility ----
+  // bay  (板卡坞): only board cards (hd-card-*)
+  // rail (滑轨架): breakers / power supplies, aligned on the rail
+  // blank(空板):   breakers / power supplies, freely positioned
+  if (slot.mountKind) {
+    const isCard = childType.slug.startsWith("hd-card-");
+    if (slot.mountKind === "bay") return isCard;
+    // rail / blank accept power gear and other non-card devices
+    return !isCard;
+  }
+
   // Check category is allowed (if slot.accepts is defined)
   // Empty accepts array or undefined means all categories allowed
   if (slot.accepts && slot.accepts.length > 0) {
@@ -615,6 +686,16 @@ export function canPlaceInContainer(
   targetPosition: number,
   excludeDeviceId?: string,
 ): boolean {
+  // HD 导轨：能放多少只看器件**实际宽度**（flex 排布），不看格子；
+  // 位置由 utils/hd-rail.ts 推导，这里只判容量。
+  if (isRailFrameType(containerType)) {
+    const spec = railDeviceSpec(childType);
+    if (!spec) return false;
+    const railSpec = makeRailSpec(railLengthMm(rack));
+    const items = railItemsOf(rack, container.id, deviceLibrary, excludeDeviceId);
+    return railCanAppend(items, { id: "__candidate__", spec }, railSpec);
+  }
+
   // Position must be >= 0 (0-indexed within container)
   if (targetPosition < 0) {
     return false;

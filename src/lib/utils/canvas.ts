@@ -5,9 +5,9 @@
  */
 
 import type { Rack, RackGroup } from "$lib/types";
+import { rackWidthPx as toRackWidthPx } from "$lib/three/rack-dimensions";
 import {
   U_HEIGHT_PX,
-  BASE_RACK_WIDTH,
   RAIL_WIDTH,
   RACK_PADDING_HIDDEN,
   RACK_GAP,
@@ -315,8 +315,8 @@ const BAYED_GROUP_NAME_HEIGHT = 24;
  * When show_rear is false: single-view mode (front only)
  */
 function getDualViewDimensions(rack: Rack): { width: number; height: number } {
-  // Scale rack width based on nominal width (BASE_RACK_WIDTH is calibrated for 19" racks)
-  const rackWidthPx = Math.round((BASE_RACK_WIDTH * rack.width) / 19);
+  // Width from authoritative mm (legacy inch enum still works via the helper).
+  const rackWidthPx = toRackWidthPx(rack);
 
   // Width depends on whether rear view is shown
   const width = rack.show_rear
@@ -347,9 +347,8 @@ function getBayedGroupDimensions(
   if (!firstRack) return { width: 0, height: 0 };
 
   const maxHeight = Math.max(...racks.map((r) => r.height));
-  // All racks in a bayed group have the same width
-  const rackWidthInches = firstRack.width;
-  const bayWidthPx = Math.round((BASE_RACK_WIDTH * rackWidthInches) / 19);
+  // All racks in a bayed group share the same width.
+  const bayWidthPx = toRackWidthPx(firstRack);
 
   // Width: U-labels + all bays (bays touch with no gap)
   const width = U_LABELS_WIDTH + bayWidthPx * racks.length;

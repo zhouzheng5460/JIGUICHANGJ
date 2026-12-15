@@ -22,6 +22,16 @@ import {
   isContainerChild,
 } from "$lib/utils/collision";
 import { findDeviceType } from "$lib/utils/device-lookup";
+import {
+  lanIsPlugged,
+  lanPortsOf,
+  simCapabilityOf,
+  simStateOf,
+  toggleLanState,
+  toggleSimState,
+  type DeviceSimState,
+  type SimCapability,
+} from "$lib/utils/hd-sim-state";
 import { toHumanUnits } from "$lib/utils/position";
 import type { DeviceFace, DeviceType, Rack } from "$lib/types";
 
@@ -144,6 +154,188 @@ export function canMoveSelectedDeviceSlot(): boolean {
   return (
     nextSlotForSelectedDevice(rack, layoutStore.device_types, deviceIndex) !==
     null
+  );
+}
+
+export interface ContainerChildMoveState {
+  left: boolean;
+  right: boolean;
+}
+
+/**
+ * 选中子模块时的左右可移动状态。只有板卡坞（bay）和导轨架（rail）提供此能力，
+ * 自由布局容器没有左右位置语义。
+ */
+export function getSelectedContainerChildMoveState(): ContainerChildMoveState {
+  const empty: ContainerChildMoveState = { left: false, right: false };
+  const selectionStore = getSelectionStore();
+  const layoutStore = getLayoutStore();
+  if (!selectionStore.isDeviceSelected) return empty;
+  if (!selectionStore.selectedRackId || !selectionStore.selectedDeviceId)
+    return empty;
+
+  const rack = layoutStore.getRackById(selectionStore.selectedRackId);
+  if (!rack) return empty;
+  const child = rack.devices.find(
+    (d) => d.id === selectionStore.selectedDeviceId,
+  );
+  if (!child?.container_id) return empty;
+
+  const container = rack.devices.find((d) => d.id === child.container_id);
+  const containerType = container
+    ? findDeviceType(container.device_type, layoutStore.device_types)
+    : undefined;
+  const slot = containerType?.slots?.find((s) => s.id === child.slot_id);
+  const mountKind = slot?.mountKind;
+  if (mountKind !== "bay" && mountKind !== "rail") return empty;
+
+  if (mountKind === "rail") {
+    const children = rack.devices.filter(
+      (d) => d.container_id === child.container_id,
+    );
+    const index = children.findIndex((d) => d.id === child.id);
+    return { left: index > 0, right: index >= 0 && index < children.length - 1 };
+  }
+
+  const slots = [...(containerType?.slots ?? [])]
+    .filter((s) => s.mountKind === "bay")
+    .sort((a, b) => (a.position?.col ?? 0) - (b.position?.col ?? 0));
+  const col = slots.findIndex((s) => s.id === child.slot_id);
+  return { left: col > 0, right: col >= 0 && col < slots.length - 1 };
+}
+
+/** Move the selected bay/rail child one cell left or right. */
+export function moveSelectedContainerChild(direction: -1 | 1): void {
+  const selectionStore = getSelectionStore();
+  const layoutStore = getLayoutStore();
+  if (
+    !selectionStore.isDeviceSelected ||
+    !selectionStore.selectedRackId ||
+    !selectionStore.selectedDeviceId
+  ) {
+    return;
+  }
+  layoutStore.moveContainerChildHorizontally(
+    selectionStore.selectedRackId,
+    selectionStore.selectedDeviceId,
+    direction,
+  );
+}
+
+export interface SelectedSimState {
+  capability: SimCapability | null;
+  state: DeviceSimState;
+  /** 网络板卡的 RJ45 口标签（无网口时为空数组）。 */
+  lanPorts: string[];
+  /** 各网口当前是否插着网线；缺省视为插入。 */
+  lanPlugged: Record<string, boolean>;
+}
+
+/** 当前选中设备的状态注入能力 / 当前值，供所有 2D 与 3D 两态开关复用。 */
+export function getSelectedDeviceSimState(): SelectedSimState {
+  const empty: SelectedSimState = {
+    capability: null,
+    state: {},
+    lanPorts: [],
+    lanPlugged: {},
+  };
+  const selectionStore = getSelectionStore();
+  const layoutStore = getLayoutStore();
+  if (!selectionStore.isDeviceSelected || !selectionStore.selectedRackId)
+    return empty;
+  const deviceId = selectionStore.selectedDeviceId;
+  if (!deviceId) return empty;
+  const rack = layoutStore.getRackById(selectionStore.selectedRackId);
+  if (!rack) return empty;
+  const placed = rack.devices.find((d) => d.id === deviceId);
+  if (!placed) return empty;
+  const type = layoutStore.device_types.find(
+    (d) => d.slug === placed.device_type,
+  );
+  const capability = simCapabilityOf(type, placed.device_type);
+  const lanPorts = lanPortsOf(type, placed.device_type);
+  return {
+    capability,
+    state: simStateOf(placed),
+    lanPorts,
+    lanPlugged: Object.fromEntries(
+      lanPorts.map((port) => [port, lanIsPlugged(placed, port)]),
+    ),
+  };
+}
+
+/** 直接切换指定设备的状态注入值（3D 弹窗透明占位点击后走这条路径）。 */
+export function toggleDeviceSimStateAt(rackId: string, deviceId: string): void {
+  const layoutStore = getLayoutStore();
+  const rack = layoutStore.getRackById(rackId);
+  if (!rack) return;
+  const placed = rack.devices.find((d) => d.id === deviceId);
+  if (!placed) return;
+  const type = layoutStore.device_types.find(
+    (d) => d.slug === placed.device_type,
+  );
+  const capability = simCapabilityOf(type, placed.device_type);
+  if (!capability) return;
+  layoutStore.setDeviceSimState(
+    rackId,
+    deviceId,
+    toggleSimState(capability, simStateOf(placed)),
+  );
+}
+
+/** 切换指定设备某个 LAN 口的网线插拔状态（3D 弹窗 / 2D 编辑条共用）。 */
+export function toggleDeviceLanStateAt(
+  rackId: string,
+  deviceId: string,
+  port: string,
+): void {
+  const layoutStore = getLayoutStore();
+  const rack = layoutStore.getRackById(rackId);
+  if (!rack) return;
+  const placed = rack.devices.find((d) => d.id === deviceId);
+  if (!placed) return;
+  const type = layoutStore.device_types.find(
+    (d) => d.slug === placed.device_type,
+  );
+  if (!lanPortsOf(type, placed.device_type).includes(port)) return;
+  layoutStore.setDeviceSimState(
+    rackId,
+    deviceId,
+    toggleLanState(placed, port),
+  );
+}
+
+/** 按序号切换当前选中设备的 LAN 口（verb bar 的 LAN1 / LAN2… 按钮）。 */
+export function toggleSelectedDeviceLanPort(index: number): void {
+  const selectionStore = getSelectionStore();
+  const state = getSelectedDeviceSimState();
+  const port = state.lanPorts[index];
+  if (
+    !port ||
+    !selectionStore.selectedRackId ||
+    !selectionStore.selectedDeviceId
+  ) {
+    return;
+  }
+  toggleDeviceLanStateAt(
+    selectionStore.selectedRackId,
+    selectionStore.selectedDeviceId,
+    port,
+  );
+}
+
+/** 切换当前选中设备的状态注入值（verb bar / 命令面板共用）。 */
+export function toggleSelectedDeviceSimState(): void {
+  const selectionStore = getSelectionStore();
+  if (
+    !selectionStore.selectedRackId ||
+    !selectionStore.selectedDeviceId
+  ) {
+    return;
+  }
+  toggleDeviceSimStateAt(
+    selectionStore.selectedRackId,
+    selectionStore.selectedDeviceId,
   );
 }
 

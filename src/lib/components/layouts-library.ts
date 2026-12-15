@@ -118,10 +118,10 @@ export function buildLayoutRows(
 /**
  * Derive a non-colliding name for a duplicated layout.
  *
- * The first copy is "<base> Copy"; further copies are numbered
- * ("<base> Copy 2", "<base> Copy 3", ...). Collision checks are
- * case-insensitive so a duplicate never silently shadows an existing name.
- * 后缀文案按语言生成（中文：`<base> 副本` / `<base> 副本 2`）。
+ * The first copy is "<base>1"; further copies are numbered
+ * ("<base>2", "<base>3", ...). Collision checks are case-insensitive
+ * so a duplicate never silently shadows an existing name.
+ * 后缀只保留数字，避免“副本 / Copy”拉长名称。
  */
 export function nextDuplicateName(
   existingNames: readonly string[],

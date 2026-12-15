@@ -42,8 +42,10 @@ let open = $state(false);
 let showSidePanels = $state(true);
 let driveByTelemetry = $state(true);
 let renderMode = $state<RenderMode>("solid");
+/** GTAO 环境光遮蔽后处理开关（默认开） */
+let gtao = $state(true);
 
-/** 相机投影方式：默认正交（工程读图更准） */
+/** 相机投影方式：默认正交（低 FOV 远摄模拟，滚轮仍改变相机距离） */
 let cameraMode = $state<CameraMode>("ortho");
 /** 视角预设 */
 let viewPreset = $state<ViewPreset>("iso");
@@ -111,6 +113,10 @@ export function get3DViewStore() {
     get renderMode() {
       return renderMode;
     },
+    /** GTAO 环境光遮蔽后处理是否开启 */
+    get gtao() {
+      return gtao;
+    },
     /** 相机投影方式：ortho（正交，默认）/ perspective（透视） */
     get cameraMode() {
       return cameraMode;
@@ -149,6 +155,9 @@ export function get3DViewStore() {
     },
     setRenderMode(next: RenderMode) {
       renderMode = next;
+    },
+    setGtao(next: boolean) {
+      gtao = next;
     },
     setCameraMode(next: CameraMode) {
       cameraMode = next;

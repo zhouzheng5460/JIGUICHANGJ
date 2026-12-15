@@ -4,6 +4,7 @@
 
 import type { Command } from "./types";
 import type { PlacedDevice, DeviceFace } from "$lib/types";
+import type { DeviceSimState } from "$lib/utils/hd-sim-state";
 import type { DeviceImageData } from "$lib/types/images";
 import { getImageStore } from "../images.svelte";
 import { placementKey } from "$lib/utils/placement-key";
@@ -74,6 +75,8 @@ export interface DeviceCommandStore {
   ): void;
   updateDeviceNotesRaw(index: number, notes: string | undefined): void;
   updateDeviceIpRaw(index: number, ip: string | undefined): void;
+  setDeviceRailXRaw(index: number, xMM: number | undefined): void;
+  setDeviceSimStateRaw(index: number, state: DeviceSimState | undefined): void;
   getDeviceAtIndex(index: number): PlacedDevice | undefined;
 }
 
@@ -504,6 +507,50 @@ export function createMoveToSlotCommand(
 }
 
 /**
+ * Move a contained child to another carrier/cell while keeping its device id.
+ *
+ * The generic drag-to-empty-slot flow used to be "place a fresh device, then
+ * delete the source". That changes the 2D uuid, which forces the 3D viewer to
+ * rebuild the whole rack and drops instanced light / detail state. Relocating
+ * the existing device only touches container_id and slot_id, so the 3D card
+ * slot fast path can move every shared instance in place.
+ */
+export function createRelocateContainerChildCommand(
+  index: number,
+  oldContainerId: string | undefined,
+  oldSlotId: string | undefined,
+  newContainerId: string,
+  newSlotId: string,
+  store: DeviceCommandStore,
+  deviceName: string = "device",
+): Command {
+  const resolveTargetIndex = createTargetResolver(store, index);
+  return {
+    type: "RELOCATE_CONTAINER_CHILD",
+    description: `Move ${deviceName} to another slot`,
+    timestamp: Date.now(),
+    execute() {
+      const targetIndex = resolveTargetIndex();
+      if (targetIndex === undefined) return;
+      store.updateDeviceContainerLinkageRaw(
+        targetIndex,
+        newContainerId,
+        newSlotId,
+      );
+    },
+    undo() {
+      const targetIndex = resolveTargetIndex();
+      if (targetIndex === undefined) return;
+      store.updateDeviceContainerLinkageRaw(
+        targetIndex,
+        oldContainerId,
+        oldSlotId,
+      );
+    },
+  };
+}
+
+/**
  * Create a command to update a device's notes
  */
 export function createUpdateDeviceNotesCommand(
@@ -557,6 +604,70 @@ export function createUpdateDeviceIpCommand(
       const targetIndex = resolveTargetIndex();
       if (targetIndex === undefined) return;
       store.updateDeviceIpRaw(targetIndex, oldIp);
+    },
+  };
+}
+
+/**
+ * Create a command to move a rail device to an explicit millimetre position.
+ */
+export function createSetDeviceRailXCommand(
+  index: number,
+  oldXMM: number | undefined,
+  newXMM: number | undefined,
+  store: DeviceCommandStore,
+  deviceName: string = "device",
+): Command {
+  const resolveTargetIndex = createTargetResolver(store, index);
+  return {
+    type: "SET_DEVICE_RAIL_X",
+    description: `Move ${deviceName} on rail`,
+    timestamp: Date.now(),
+    execute() {
+      const targetIndex = resolveTargetIndex();
+      if (targetIndex === undefined) return;
+      store.setDeviceRailXRaw(targetIndex, newXMM);
+    },
+    undo() {
+      const targetIndex = resolveTargetIndex();
+      if (targetIndex === undefined) return;
+      store.setDeviceRailXRaw(targetIndex, oldXMM);
+    },
+  };
+}
+
+/**
+ * Create a command for an HD device's simulated on/off or insert/remove state.
+ */
+export function createSetDeviceSimStateCommand(
+  index: number,
+  oldState: DeviceSimState | undefined,
+  newState: DeviceSimState | undefined,
+  store: DeviceCommandStore,
+  deviceName: string = "device",
+): Command {
+  const resolveTargetIndex = createTargetResolver(store, index);
+  // Snapshot the plain booleans so a later mutation of the reactive object
+  // cannot silently change what undo restores.
+  const snapshot = (state?: DeviceSimState): DeviceSimState | undefined =>
+    state
+      ? { ...state, ...(state.lan ? { lan: { ...state.lan } } : {}) }
+      : undefined;
+  const before = snapshot(oldState);
+  const after = snapshot(newState);
+  return {
+    type: "SET_DEVICE_SIM_STATE",
+    description: `Toggle ${deviceName} state`,
+    timestamp: Date.now(),
+    execute() {
+      const targetIndex = resolveTargetIndex();
+      if (targetIndex === undefined) return;
+      store.setDeviceSimStateRaw(targetIndex, after);
+    },
+    undo() {
+      const targetIndex = resolveTargetIndex();
+      if (targetIndex === undefined) return;
+      store.setDeviceSimStateRaw(targetIndex, before);
     },
   };
 }
@@ -743,6 +854,85 @@ export function createCrossRackMoveCommand(
 
       // 4. Restore active rack
       store.setActiveRackId(savedActiveRack);
+    },
+  };
+}
+
+/**
+ * Store operations needed to reorder the children of one container.
+ * HD 导轨的器件顺序 = 子设备在 rack.devices 里的相对顺序（flex 行）。
+ */
+export interface ReorderChildrenStore {
+  reorderContainerChildrenRaw(
+    rackId: string,
+    containerId: string,
+    orderedIds: readonly string[],
+  ): boolean;
+  getContainerChildIds(rackId: string, containerId: string): string[];
+}
+
+/**
+ * Create a command that reorders a container's children (used by HD rails).
+ * Only the order changes — ids, bindings and placement stay untouched.
+ */
+export function createReorderContainerChildrenCommand(
+  rackId: string,
+  containerId: string,
+  nextIds: readonly string[],
+  store: ReorderChildrenStore,
+  description = "Reorder devices on rail",
+): Command {
+  let previousIds: string[] | null = null;
+  return {
+    type: "REORDER_CONTAINER_CHILDREN",
+    description,
+    timestamp: Date.now(),
+    execute() {
+      if (!previousIds) {
+        previousIds = store.getContainerChildIds(rackId, containerId);
+      }
+      store.reorderContainerChildrenRaw(rackId, containerId, nextIds);
+    },
+    undo() {
+      if (previousIds) {
+        store.reorderContainerChildrenRaw(rackId, containerId, previousIds);
+      }
+    },
+  };
+}
+
+/** Store operations needed to swap two children inside the same container. */
+export interface SwapContainerChildrenStore {
+  swapContainerChildrenRaw(
+    rackId: string,
+    containerId: string,
+    firstId: string,
+    secondId: string,
+  ): boolean;
+}
+
+/**
+ * Swap two container children. The operation is its own inverse: swapping the
+ * same pair again restores both rail order and card slots, so no snapshot is
+ * needed and undo/redo stay symmetrical.
+ */
+export function createSwapContainerChildrenCommand(
+  rackId: string,
+  containerId: string,
+  firstId: string,
+  secondId: string,
+  store: SwapContainerChildrenStore,
+  description = "Swap container devices",
+): Command {
+  return {
+    type: "SWAP_CONTAINER_CHILDREN",
+    description,
+    timestamp: Date.now(),
+    execute() {
+      store.swapContainerChildrenRaw(rackId, containerId, firstId, secondId);
+    },
+    undo() {
+      store.swapContainerChildrenRaw(rackId, containerId, firstId, secondId);
     },
   };
 }

@@ -18,6 +18,7 @@
     IconTransitionRight,
     IconCopy,
     IconChevronRight,
+    IconChevronLeft,
     IconEdit,
   } from "./icons";
   import { ICON_SIZE } from "$lib/constants/sizing";
@@ -103,6 +104,16 @@
   const moveUpVerb = $derived(verbs.find((v) => v.id === "move-device-up"));
   const moveDownVerb = $derived(verbs.find((v) => v.id === "move-device-down"));
   const slotVerb = $derived(verbs.find((v) => v.id === "move-device-slot"));
+  const childLeftVerb = $derived(
+    verbs.find((v) => v.id === "move-container-child-left"),
+  );
+  const childRightVerb = $derived(
+    verbs.find((v) => v.id === "move-container-child-right"),
+  );
+  const simVerb = $derived(verbs.find((v) => v.id === "toggle-sim-state"));
+  const lanVerbs = $derived(
+    verbs.filter((v) => v.id.startsWith("toggle-lan-port-")),
+  );
   const flipVerb = $derived(verbs.find((v) => v.id === "flip-device-face"));
   const duplicateVerb = $derived(
     verbs.find((v) => v.id === "duplicate-selection"),
@@ -112,9 +123,16 @@
   // Affirmative verbs for the row, in mockup order: Up, Down, [Slot], Flip.
   // Duplicate is appended in the template. Delete is surfaced as a quiet Remove.
   const rowVerbs = $derived(
-    [moveUpVerb, moveDownVerb, slotVerb, flipVerb].filter(
-      (v): v is SelectionVerbItem => v !== undefined,
-    ),
+    [
+      moveUpVerb,
+      moveDownVerb,
+      slotVerb,
+      childLeftVerb,
+      childRightVerb,
+      simVerb,
+      ...lanVerbs,
+      flipVerb,
+    ].filter((v): v is SelectionVerbItem => v !== undefined),
   );
 
   function dispatch(id: ActionId) {
@@ -204,6 +222,15 @@
               {:else if verb.id === "move-device-slot"}
                 <IconChevronRight size={ICON_SIZE.sm} />
                 <span>Move</span>
+              {:else if verb.id === "move-container-child-left"}
+                <IconChevronLeft size={ICON_SIZE.sm} />
+                <span>左移</span>
+              {:else if verb.id === "move-container-child-right"}
+                <IconChevronRight size={ICON_SIZE.sm} />
+                <span>右移</span>
+              {:else if verb.id === "toggle-sim-state" || verb.id.startsWith("toggle-lan-port-")}
+                <IconTransitionRight size={ICON_SIZE.sm} />
+                <span>{verb.label}</span>
               {:else if verb.id === "flip-device-face"}
                 <IconTransitionRight size={ICON_SIZE.sm} />
                 <span>Flip</span>

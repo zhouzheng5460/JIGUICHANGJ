@@ -66,6 +66,11 @@
     moveSelectedDeviceUp,
     moveSelectedDeviceDown,
     moveSelectedDeviceToSlot,
+    getSelectedContainerChildMoveState,
+    moveSelectedContainerChild,
+    getSelectedDeviceSimState,
+    toggleSelectedDeviceSimState,
+    toggleSelectedDeviceLanPort,
     flipSelectedDeviceFace,
     duplicateSelection,
     canMoveSelectedDeviceSlot,
@@ -520,6 +525,8 @@
 
   // --- Mobile selection inspector: registry-driven verbs ---
 
+  const mobileSimState = $derived(getSelectedDeviceSimState());
+
   // Build the live enabledWhen context from the stores, mirroring
   // VerbBarOverlay's desktop projection so mobile and desktop share one
   // source of truth for verb availability. readOnly gates all mutation verbs
@@ -533,6 +540,13 @@
     hasRacks: layoutStore.rackCount > 0,
     mode: getStorageMode(),
     canMoveDeviceSlot: canMoveSelectedDeviceSlot(),
+    canMoveContainerChildLeft: getSelectedContainerChildMoveState().left,
+    canMoveContainerChildRight: getSelectedContainerChildMoveState().right,
+    simCapability: mobileSimState.capability,
+    simOn: mobileSimState.state.on,
+    simRemoved: mobileSimState.state.removed,
+    lanPorts: mobileSimState.lanPorts,
+    lanPlugged: mobileSimState.lanPlugged,
     readOnly: uiStore.readOnly,
   });
 
@@ -653,6 +667,21 @@
         break;
       case "move-device-slot":
         moveSelectedDeviceToSlot();
+        break;
+      case "move-container-child-left":
+        moveSelectedContainerChild(-1);
+        break;
+      case "move-container-child-right":
+        moveSelectedContainerChild(1);
+        break;
+      case "toggle-sim-state":
+        toggleSelectedDeviceSimState();
+        break;
+      case "toggle-lan-port-0":
+      case "toggle-lan-port-1":
+      case "toggle-lan-port-2":
+      case "toggle-lan-port-3":
+        toggleSelectedDeviceLanPort(Number(id.slice(-1)));
         break;
       case "flip-device-face":
         flipSelectedDeviceFace();

@@ -4,10 +4,100 @@
  */
 
 import type { DeviceType, DeviceFace, Rack, Slot } from "$lib/types";
-import { canPlaceDevice, findNextFreeChildPosition } from "./collision";
+import {
+  canPlaceDevice,
+  findNextFreeChildPosition,
+  railItemsOf,
+  railLengthMm,
+} from "./collision";
+import {
+  isRailFrameType,
+  layoutRailItems,
+  makeRailSpec,
+  clampRailStartMM,
+  railDeviceSpec,
+  railPlacementFits,
+  railRoleOf,
+  railSnapStartMM,
+  type RailLayoutItem,
+} from "./hd-rail";
 import { RAIL_WIDTH } from "$lib/constants/layout";
 import { toInternalUnits, toHumanUnits } from "./position";
 import { effectiveFace } from "./effective-face";
+
+interface RailDropInfo {
+  xStartMM: number;
+  widthMM: number;
+  heightMM: number;
+  fits: boolean;
+  swapWithDeviceId?: string;
+}
+
+/**
+ * 导轨落点：光标视为器件中心，先夹到导轨两端，再在半模范围内吸附到
+ * 相邻模块边缘；仍重叠时贴到最近一侧。仍拖在别的模块正中间时保留对调语义。
+ */
+function resolveRailDrop(
+  rack: Rack,
+  containerId: string,
+  deviceLibrary: DeviceType[],
+  draggedDevice: DeviceType,
+  lengthMM: number,
+  pxPerMm: number,
+  xOffsetInRack: number,
+  excludeDeviceId?: string,
+): RailDropInfo {
+  const spec = railDeviceSpec(draggedDevice);
+  if (!spec) {
+    return { xStartMM: 0, widthMM: 0, heightMM: 0, fits: false };
+  }
+  const railSpec = makeRailSpec(lengthMM);
+  const items = railItemsOf(rack, containerId, deviceLibrary, excludeDeviceId);
+  const laid: RailLayoutItem[] = layoutRailItems(items, railSpec).items;
+  const xMM = pxPerMm > 0 ? xOffsetInRack / pxPerMm : 0;
+  const role = railRoleOf(draggedDevice);
+
+  let xStartMM: number;
+  let swapWithDeviceId: string | undefined;
+
+  if (role === "first") {
+    xStartMM = railSpec.marginEndMM;
+  } else if (role === "last") {
+    xStartMM = clampRailStartMM(
+      railSpec.railLengthMM - railSpec.marginEndMM - spec.wMM,
+      spec.wMM,
+      railSpec,
+    );
+  } else {
+    xStartMM = railSnapStartMM(xMM - spec.wMM / 2, spec, laid, railSpec);
+    if (excludeDeviceId) {
+      const occupant = laid.find(
+        (item) =>
+          item.id !== excludeDeviceId &&
+          xMM >= item.xStartMM &&
+          xMM <= item.xEndMM,
+      );
+      if (
+        occupant &&
+        Math.min(xMM - occupant.xStartMM, occupant.xEndMM - xMM) > railSpec.snapMM
+      ) {
+        swapWithDeviceId = occupant.id;
+        xStartMM = occupant.xStartMM;
+      }
+    }
+  }
+
+  const fits = swapWithDeviceId
+    ? true
+    : railPlacementFits(laid, spec, xStartMM, railSpec);
+  return {
+    xStartMM,
+    widthMM: spec.wMM,
+    heightMM: spec.hMM,
+    fits,
+    swapWithDeviceId,
+  };
+}
 
 /**
  * Shared drag state - workaround for browser security restriction
@@ -295,6 +385,12 @@ export interface ContainerDropTarget {
   slotId: string;
   /** Position within the slot (0-indexed from bottom) */
   position: number;
+  /** HD 导轨：插入序号（兼容旧无坐标布局） */
+  railInsertIndex?: number;
+  /** HD 导轨：实际落点起点（相对导轨左端，mm） */
+  railXStartMM?: number;
+  /** 落在已有模块上：与该项目对调位置（仅已放置的同容器子设备） */
+  swapWithDeviceId?: string;
 }
 
 /**
@@ -325,6 +421,8 @@ export function detectContainerDropTarget(
   rackHeight: number,
   uHeight: number,
   faceFilter?: DeviceFace,
+  /** 正在被拖动的已放置设备 id（同导轨内换位时要从容量计算里排除） */
+  excludeDeviceId?: string,
 ): ContainerDropTarget | null {
   const targetU = calculateDropPosition(mouseY, rackHeight, uHeight, 0);
 
@@ -347,6 +445,32 @@ export function detectContainerDropTarget(
     const containerBottomU = toHumanUnits(container.position);
     const containerTopU = containerBottomU + containerType.u_height - 1;
     if (targetU < containerBottomU || targetU > containerTopU) continue;
+
+    // ---- HD 导轨：自由横向摆位 + 近距吸附 ----
+    if (isRailFrameType(containerType)) {
+      if (!railDeviceSpec(draggedDevice)) continue; // 只有导轨器件能上导轨
+      const lengthMM = railLengthMm(rack);
+      const pxPerMm =
+        lengthMM > 0 ? (rackWidth - RAIL_WIDTH * 2) / lengthMM : 0;
+      const drop = resolveRailDrop(
+        rack,
+        container.id,
+        deviceLibrary,
+        draggedDevice,
+        lengthMM,
+        pxPerMm,
+        xOffsetInRack,
+        excludeDeviceId,
+      );
+      if (!drop.fits) return null;
+      return {
+        containerId: container.id,
+        slotId: slots[0]!.id,
+        position: 0,
+        railXStartMM: drop.xStartMM,
+        swapWithDeviceId: drop.swapWithDeviceId,
+      };
+    }
 
     const interiorWidth = rackWidth - RAIL_WIDTH * 2;
     const col = colAtX(slots, xOffsetInRack, interiorWidth);
@@ -371,12 +495,27 @@ export function detectContainerDropTarget(
       col !== null
         ? slots.find((s) => s.position.col === col && s.position.row === row)
         : undefined;
-    if (
-      aimed &&
-      !occupied.has(aimed.id) &&
-      isSlotCompatible(aimed, draggedDevice)
-    ) {
-      return { containerId: container.id, slotId: aimed.id, position: 0 };
+    if (aimed && isSlotCompatible(aimed, draggedDevice)) {
+      // 拖到已占用卡槽上：两个子设备对调位置。
+      const occupant = children.find(
+        (c) => c.slot_id === aimed.id && c.id !== excludeDeviceId,
+      );
+      if (occupant && excludeDeviceId) {
+        const occupantType = deviceLibrary.find(
+          (d) => d.slug === occupant.device_type,
+        );
+        if (occupantType && isSlotCompatible(aimed, occupantType)) {
+          return {
+            containerId: container.id,
+            slotId: aimed.id,
+            position: 0,
+            swapWithDeviceId: occupant.id,
+          };
+        }
+      }
+      if (!occupied.has(aimed.id)) {
+        return { containerId: container.id, slotId: aimed.id, position: 0 };
+      }
     }
 
     // Otherwise fall back to the first free cell (also covers an occupied aim).
@@ -427,6 +566,21 @@ export interface ContainerHoverInfo {
   targetSlotId: string | null;
   /** Whether the current slot is a valid drop target for the dragged device */
   isValidTarget: boolean;
+  /** 落在已有模块上时高亮的对调目标 */
+  swapWithDeviceId?: string;
+  /** HD 导轨：落点预览（相对导轨左端的毫米坐标），供 2D 画插入标记与宽度读数 */
+  railPreview?: {
+    /** 插入序号（0 = 排到最左，items.length = 追加到最右） */
+    insertIndex: number;
+    /** 落点起点（mm） */
+    xStartMM: number;
+    /** 器件实际宽度（mm） */
+    widthMM: number;
+    /** 器件实际高度（mm） */
+    heightMM: number;
+    /** 放得下吗 */
+    fits: boolean;
+  };
 }
 
 /**
@@ -455,6 +609,8 @@ export function detectContainerHover(
   rackHeight: number,
   uHeight: number,
   faceFilter?: DeviceFace,
+  /** 同轨换位时要排除掉被拖动的那个器件，否则容量会把自己算进去 */
+  excludeDeviceId?: string,
 ): ContainerHoverInfo | null {
   const targetU = calculateDropPosition(mouseY, rackHeight, uHeight, 0);
 
@@ -478,6 +634,39 @@ export function detectContainerHover(
     const containerTopU = containerBottomU + deviceType.u_height - 1;
     if (targetU < containerBottomU || targetU > containerTopU) continue;
 
+    // ---- HD 导轨：整条导轨就是一个落点，预览按实际毫米起点绘制 ----
+    if (isRailFrameType(deviceType)) {
+      const spec = railDeviceSpec(draggedDevice);
+      if (!spec) continue;
+      const lengthMM = railLengthMm(rack);
+      const pxPerMm =
+        lengthMM > 0 ? (rackWidth - RAIL_WIDTH * 2) / lengthMM : 0;
+      const drop = resolveRailDrop(
+        rack,
+        placedDevice.id,
+        deviceLibrary,
+        draggedDevice,
+        lengthMM,
+        pxPerMm,
+        xOffsetInRack,
+        excludeDeviceId,
+      );
+      return {
+        containerId: placedDevice.id,
+        targetSlotId: slots[0]!.id,
+        isValidTarget: drop.fits,
+        swapWithDeviceId: drop.swapWithDeviceId,
+        railPreview: {
+          // 兼容字段：自由摆位模式不再使用插入序号。
+          insertIndex: 0,
+          xStartMM: drop.xStartMM,
+          widthMM: drop.widthMM,
+          heightMM: drop.heightMM,
+          fits: drop.fits,
+        },
+      };
+    }
+
     // Found a container at this position - resolve the cell under the cursor.
     const interiorWidth = rackWidth - RAIL_WIDTH * 2;
     const col = colAtX(slots, xOffsetInRack, interiorWidth);
@@ -493,11 +682,22 @@ export function detectContainerHover(
       col !== null
         ? slots.find((s) => s.position.col === col && s.position.row === row)
         : undefined;
+    const occupant =
+      slot && excludeDeviceId
+        ? rack.devices.find(
+            (d) =>
+              d.container_id === placedDevice.id &&
+              d.slot_id === slot.id &&
+              d.id !== excludeDeviceId,
+          )
+        : undefined;
+    const swapWithDeviceId = occupant?.id;
 
     return {
       containerId: placedDevice.id,
       targetSlotId: slot?.id ?? null,
       isValidTarget: slot ? isSlotCompatible(slot, draggedDevice) : false,
+      swapWithDeviceId,
     };
   }
 
@@ -511,6 +711,13 @@ export function detectContainerHover(
  * - The device fits within the slot dimensions
  */
 function isSlotCompatible(slot: Slot, device: DeviceType): boolean {
+  // ---- HD layout frames: mountKind governs compatibility ----
+  if (slot.mountKind) {
+    const isCard = device.slug.startsWith("hd-card-");
+    if (slot.mountKind === "bay") return isCard;
+    return !isCard;
+  }
+
   // Check category is allowed (empty accepts = all allowed)
   if (slot.accepts && slot.accepts.length > 0) {
     if (!slot.accepts.includes(device.category)) {

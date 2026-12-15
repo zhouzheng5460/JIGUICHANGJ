@@ -34,6 +34,8 @@ import {
   updateDeviceContainerLinkageRaw,
   updateDeviceNotesRaw,
   updateDeviceIpRaw,
+  setDeviceRailXRaw,
+  setDeviceSimStateRaw,
   getDeviceAtIndex,
   getPlacedDevicesForType,
   updateRackRaw,
@@ -146,6 +148,22 @@ export function getCommandStoreAdapter(
         return;
       }
       updateDeviceIpRaw(ctx, rackId, index, ip);
+    },
+    setDeviceRailXRaw: (index, xMM) => {
+      const rackId = resolveAdapterRackId(ctx, "setDeviceRailXRaw");
+      if (!rackId) {
+        layoutDebug.device("setDeviceRailXRaw: No rack available");
+        return;
+      }
+      setDeviceRailXRaw(ctx, rackId, index, xMM);
+    },
+    setDeviceSimStateRaw: (index, state) => {
+      const rackId = resolveAdapterRackId(ctx, "setDeviceSimStateRaw");
+      if (!rackId) {
+        layoutDebug.device("setDeviceSimStateRaw: No rack available");
+        return;
+      }
+      setDeviceSimStateRaw(ctx, rackId, index, state);
     },
     getDeviceAtIndex: (index) => getDeviceAtIndex(ctx, index),
 

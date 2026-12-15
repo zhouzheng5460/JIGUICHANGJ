@@ -4,6 +4,38 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Calendar Versioning](https://calver.org/).
 
+## [26.12.0] - 2026-12-15
+
+### 机柜 3D 配置器 · 高保真模型与性能专项版本
+
+本版本把 9 月交割之后的 HD 机柜建模、3D 渲染管线重构、板卡交互与一批长期卡死/渲染缺陷修复整合成一个可发布版本，并同步了上游 24 个依赖与 CI 更新。
+
+### Added
+
+- 新增 HD 高保真机柜模型资产（`static/hd-models/`）、模型构建与逐轮验证脚本（`tools/hd-models/`）以及演示布局 `static/templates/hd-demo.rackula.yaml`
+- 新增 ECS-lite 渲染实体表与系统管线，支撑常驻投影实体、共享实例池与设备级增量更新
+- 新增板卡插拔动画、指示灯闪烁、噪点透明（hashed alpha）与按对象层级聚焦的交互能力
+- 新增 `hd-lights`、`hd-card`、`hd-frame`、`hd-rail`、`hd-sim-state`、`rack-dimensions`、`ecs-lite` 等单元测试，覆盖新增模型与状态逻辑
+
+### Changed
+
+- 3D 场景改为「从零增量建模 + 共享实例池 + 灯池溢出扩容」路径，设备增删不再触发 GPU 全量重建
+- 消灭逐设备材质：静态标签按内容签名共享图集格子，实例批覆盖设备外壳，材质数与 draw call 显著下降
+- 整柜复制、多页签切换、板卡换槽等高频操作改为局部同步，避免重复预热与卡死
+- 2D 画布与 3D 视窗的选中、聚焦、弹窗避让规则统一；正交/透视相机切换与中键平移手感修正
+
+### Fixed
+
+- 修复反复卡死的三个根因：误销毁 three 全局共享 Sprite 几何、稳定 uuid 导致旧网格缓存复用、实例越界钳制只看 `instanceMatrix`
+- 修复增量克隆沿用模板身份字段、灯池只搬首个实例、共享材质实例导致联动等克隆类缺陷
+- 修复标签黑块、地面网格样式错误、板卡偏下、远景百叶/散热孔闪烁、LAN 网线头不显示等渲染回归
+- 修复动画状态帧未显式标脏、板卡部件错误淡出、跨柜文字变淡与弹窗遮挡等交互问题
+- 收尾确定性单测失败、并行负载失败与 TSL normal 警告
+
+### Technical
+
+- `RACK3D.md` 补充第 31–66 轮开发记录与根因分析方法论，作为后续接手与回归的依据
+
 ## [26.9.0] - 2026-09-13
 
 ### I DID A LOT, ACTUALLY

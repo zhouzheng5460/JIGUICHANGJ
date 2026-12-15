@@ -2223,3 +2223,110 @@ describe("Layout Store", () => {
     });
   });
 });
+
+describe("relocateContainerChild", () => {
+  it("moves an existing child to a free slot without changing its uuid (3D card-slot fast path)", () => {
+    const store = getLayoutStore();
+    const rack = store.addRack("Test Rack", 42);
+    const containerType = store.addDeviceType(
+      createTestDeviceTypeInput({
+        name: "Test Bay",
+        u_height: 2,
+        category: "server",
+        colour: "#8B4513",
+        slots: [
+          { id: "slot-left", position: { row: 0, col: 0 }, width_fraction: 0.5 },
+          { id: "slot-right", position: { row: 0, col: 1 }, width_fraction: 0.5 },
+        ],
+      }),
+    );
+    const childType = store.addDeviceType(
+      createTestDeviceTypeInput({
+        name: "Mini PC",
+        u_height: 1,
+        category: "server",
+        colour: "#4A90D9",
+        slot_width: 1,
+        is_full_depth: false,
+      }),
+    );
+    store.placeDevice(rack!.id, containerType.slug, 10);
+    const container = store.activeRack!.devices[0]!;
+    expect(
+      store.placeInContainer(
+        rack!.id,
+        childType.slug,
+        container.id,
+        "slot-left",
+        0,
+      ),
+    ).toBe(true);
+    const child = store.activeRack!.devices[1]!;
+    const id = child.id;
+
+    expect(
+      store.relocateContainerChild(
+        rack!.id,
+        id,
+        container.id,
+        "slot-right",
+        0,
+      ),
+    ).toBe(true);
+    // Same uuid, same device count: no "place new + remove old" churn.
+    expect(store.activeRack!.devices).toHaveLength(2);
+    expect(store.activeRack!.devices.find((d) => d.id === id)?.slot_id).toBe(
+      "slot-right",
+    );
+
+    store.undo();
+    expect(store.activeRack!.devices.find((d) => d.id === id)?.slot_id).toBe(
+      "slot-left",
+    );
+  });
+
+  it("rejects an occupied slot and leaves the source untouched", () => {
+    const store = getLayoutStore();
+    const rack = store.addRack("Test Rack", 42);
+    const containerType = store.addDeviceType(
+      createTestDeviceTypeInput({
+        name: "Test Bay",
+        u_height: 2,
+        category: "server",
+        colour: "#8B4513",
+        slots: [
+          { id: "slot-left", position: { row: 0, col: 0 }, width_fraction: 0.5 },
+          { id: "slot-right", position: { row: 0, col: 1 }, width_fraction: 0.5 },
+        ],
+      }),
+    );
+    const childType = store.addDeviceType(
+      createTestDeviceTypeInput({
+        name: "Mini PC",
+        u_height: 1,
+        category: "server",
+        colour: "#4A90D9",
+        slot_width: 1,
+        is_full_depth: false,
+      }),
+    );
+    store.placeDevice(rack!.id, containerType.slug, 10);
+    const container = store.activeRack!.devices[0]!;
+    store.placeInContainer(rack!.id, childType.slug, container.id, "slot-left", 0);
+    store.placeInContainer(rack!.id, childType.slug, container.id, "slot-right", 0);
+    const source = store.activeRack!.devices[1]!;
+
+    expect(
+      store.relocateContainerChild(
+        rack!.id,
+        source.id,
+        container.id,
+        "slot-right",
+        0,
+      ),
+    ).toBe(false);
+    expect(store.activeRack!.devices.find((d) => d.id === source.id)?.slot_id).toBe(
+      "slot-left",
+    );
+  });
+});

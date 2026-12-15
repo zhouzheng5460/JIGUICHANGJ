@@ -312,6 +312,8 @@
       const instance = createCanvasPanzoom(panzoomContainer, {
         minZoom: ZOOM_MIN,
         maxZoom: ZOOM_MAX,
+        onMiddlePanChange: (panning) => canvasStore.setPanning(panning),
+        onMiddlePanCommit: () => canvasStore.commitViewport(),
       });
 
       canvasStore.setPanzoomInstance(instance);
@@ -338,6 +340,7 @@
     // tap (mirrors Rack.svelte's handleClick guard). While a device is armed
     // for placement, an empty-canvas click belongs to that flow, not
     // selection (Rack.svelte's own click handler owns tap-to-place).
+    if (event.button !== 0) return;
     if (canvasStore.isPanning || placementStore.isPlacing) return;
     // Only clear the selection for a genuinely empty background click: not on
     // a rack (device or frame; those already select/keep their own selection)

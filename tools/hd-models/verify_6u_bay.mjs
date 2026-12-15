@@ -1,0 +1,11 @@
+import { chromium } from "playwright-core";
+const EDGE = "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe";
+const browser = await chromium.launch({ executablePath: EDGE, headless: true, args: ["--no-sandbox"] });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
+page.setDefaultTimeout(3000);
+await page.goto("http://127.0.0.1:5200/", { waitUntil: "domcontentloaded", timeout: 30000 });
+await page.waitForTimeout(1200);
+const body = await page.locator("body").innerText();
+const found = body.split("\n").filter(l => l.includes("板卡坞") || l.includes("HD 6U") || l.includes("HD 12U"));
+console.log(JSON.stringify({ found }, null, 2));
+await browser.close();

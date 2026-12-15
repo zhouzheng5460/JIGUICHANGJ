@@ -48,10 +48,37 @@
     type RackSceneRack,
     type RenderMode,
     type SceneTheme,
+    type SceneDeviceSimState,
     type ViewPreset,
   } from "$lib/three/rack-scene";
   import { get3DViewStore } from "$lib/three/view.svelte";
   import { organizeRackRow } from "$lib/utils/rack-row";
+  import {
+    isRailFrameType,
+    layoutRailItems,
+    makeRailSpec,
+    railDeviceSpec,
+    railXStartOf,
+  } from "$lib/utils/hd-rail";
+  import { railLengthMm } from "$lib/utils/collision";
+  import {
+    lanActionLabel,
+    lanIsPlugged,
+    lanPortsOf,
+    simActionLabel,
+    simCapabilityOf,
+    simStateLabel,
+    simStateOf,
+  } from "$lib/utils/hd-sim-state";
+  import {
+    toggleDeviceLanStateAt,
+    toggleDeviceSimStateAt,
+  } from "$lib/actions/selection-actions";
+  import {
+    demoLightStates,
+    findBoardCardType,
+    type LightState,
+  } from "$lib/telemetry/hd-lights";
   import type { Rack } from "$lib/types";
 
   interface Props {
@@ -67,27 +94,92 @@
   const toastStore = getToastStore();
   const view3D = get3DViewStore();
 
+  /**
+   * 机柜弹窗的近景隐藏阈值（按机柜屏幕占比，不用绝对距离）：
+   * 用户给的 3.75m 约对应占比 0.71，4.65m 约对应 0.57。
+   * 0.68/0.58 留回滞区间，避免临界距离反复显隐；低 FOV 正交模拟与 xray
+   * 都走同一占比口径，因此切换模式后依然准确。
+   */
+  const RACK_POPUP_HIDE_FRACTION = 0.68;
+  const RACK_POPUP_SHOW_FRACTION = 0.58;
+
   let canvasEl = $state<HTMLCanvasElement | null>(null);
   let controller: RackSceneController | null = null;
   /** 控制器就绪计数器：让依赖"场景已创建"的 $effect 能正确重跑 */
   let sceneToken = $state(0);
   let sceneError = $state<string | null>(null);
   let deviceCount = $state(0);
+  /**
+   * 加载进度（第 33 轮）：管线预热阶段与百分比。
+   * null = 已完成或尚未开始，此时不遮挡画面。
+   * 覆盖层在完成前挡住 3D 视窗，避免用户看到"半成品画面突然变样"。
+   */
+  let loadProgress = $state<{
+    phase: string;
+    percent: number;
+    done: boolean;
+  } | null>(null);
+  /**
+   * 2D 拖动会连续改写设备位置；整柜重建一次要百毫秒级，逐帧重建会把主线程拖死。
+   * 这里做尾部合批：连续变化只在最后一次落位后重建一次。
+   */
+  let rebuildTimer: number | undefined;
+  const REBUILD_DEBOUNCE_MS = 90;
+  function scheduleRebuild(): void {
+    // 3D 面板关闭时 controller 为空；重开时 canvas effect 会同步 rebuild，
+    // 这里不排队，避免过期定时器在 renderer.init() 期间二次重建。
+    if (!controller) return;
+    if (rebuildTimer !== undefined) window.clearTimeout(rebuildTimer);
+    rebuildTimer = window.setTimeout(() => {
+      rebuildTimer = undefined;
+      rebuild();
+      applyStatuses();
+    }, REBUILD_DEBOUNCE_MS);
+  }
+
+  /** 右下角相机/性能 HUD：低频轮询只读 getter，不参与 3D 渲染循环 */
+  type CameraHud = ReturnType<RackSceneController["cameraStatus"]>;
+  let cameraHud = $state<CameraHud | null>(null);
+  $effect(() => {
+    void sceneToken;
+    const refresh = () => {
+      cameraHud = controller?.cameraStatus() ?? null;
+    };
+    refresh();
+    const timer = window.setInterval(refresh, 200);
+    return () => window.clearInterval(timer);
+  });
 
   /** 当前选中的设备（3D 内二维弹窗的主角） */
   let picked = $state<{ rackId: string; deviceId: string } | null>(null);
-  /** 弹窗在画布内的像素坐标；由渲染循环每帧更新（flip=锚点上方装不下，改挂下方） */
-  let anchor = $state<{ x: number; y: number; flip: boolean } | null>(null);
+  /** 弹窗在画布内的像素坐标；placement 由避让选中对象的四个候选方位择优。 */
+  type PopupAnchor = {
+    x: number;
+    y: number;
+    flip: boolean;
+    placement: "above" | "below" | "left" | "right";
+    occluded: boolean;
+  };
+  let anchor = $state<PopupAnchor | null>(null);
+  /**
+   * 弹窗尺寸缓存：锚点计算读 DOM 实测尺寸，而弹窗可见性又由锚点的 occluded 决定。
+   * 隐藏后 DOM 卸载会把尺寸退回估算值，进而判定「不再遮挡」并重新显示，形成闪烁。
+   * 这里只在 DOM 存在时更新缓存，隐藏期间沿用最后一次实测尺寸。
+   */
+  const popupSize = { width: 248, height: 250 };
+  const rackPopupSize = { width: 320, height: 260 };
 
   /** 当前选中的机柜（机柜整体也是可交互对象） */
   let pickedRack = $state<string | null>(null);
   /** 机柜弹窗的屏幕坐标 */
-  let rackAnchor = $state<{ x: number; y: number; flip: boolean } | null>(null);
+  let rackAnchor = $state<PopupAnchor | null>(null);
+  /** 近景时只隐藏机柜弹窗 DOM；选中态 / 轮廓 / 相机聚焦全部保留 */
+  let rackPopupNear = $state(false);
 
   /** 当前选中的场景元素 */
   let selectedPropId = $state<string | null>(null);
   /** 场景元素浮动条的屏幕坐标 */
-  let propAnchor = $state<{ x: number; y: number; flip: boolean } | null>(null);
+  let propAnchor = $state<PopupAnchor | null>(null);
   /** 是否正在拖动场景元素（拖动时浮动条不拦截指针，保证能正常松手落位） */
   let propDragging = $state(false);
 
@@ -122,6 +214,7 @@
     "open-frame": "开放式机架",
     "2-post-rack": "双柱机架",
     "wall-mount": "壁挂机柜",
+    hd: "HD 机柜",
   };
 
   const RENDER_MODES: { mode: RenderMode; label: string; hint: string }[] = [
@@ -177,12 +270,111 @@
 
   // ---------------------------------------------------------------- 映射
   function toSceneDevices(rack: Rack): RackSceneDevice[] {
+    // Resolve each HD board card's carrier so its 3D position follows the
+    // cage's absolute U plus the slot row, not the child's 0-indexed position.
+    const cards = new Map<
+      string,
+      { col: number; count: number; absoluteU: number; containerId: string; heightU: number }
+    >();
+    for (const placed of rack.devices) {
+      if (!placed.device_type.startsWith("hd-card-") || !placed.container_id) continue;
+      const carrier = rack.devices.find((d) => d.id === placed.container_id);
+      if (!carrier) continue;
+      const carrierType = layoutStore.device_types.find(
+        (d) => d.slug === carrier.device_type,
+      );
+      const slot = carrierType?.slots?.find((s) => s.id === placed.slot_id);
+      const col = slot?.position?.col ?? 0;
+      const count = carrierType?.slots?.filter((s) => s.mountKind === "bay").length ?? 1;
+      cards.set(placed.id, {
+        col,
+        count,
+        // Cards occupy a full-height column of the cage, so their U base is
+        // the carrier's own base regardless of column.
+        absoluteU: carrier.position / 6,
+        containerId: carrier.id,
+        // 板卡在 3D 里占满父坞的整列高度（面板满高），不是它自己的 2U
+        heightU: carrierType?.u_height ?? 2,
+      });
+    }
+
+    // HD 导轨：与 2D 用同一套排布引擎（utils/hd-rail.ts）推导每个器件在轨道上的
+    // 毫米坐标，3D 只读结果 —— 2D 是权威源，两边永远对得上。
+    const rails = new Map<
+      string,
+      {
+        xStartMM: number;
+        wMM: number;
+        hMM: number;
+        dMM: number;
+        heat: "normal" | "hot";
+        position: number;
+        heightU: number;
+        containerId: string;
+      }
+    >();
+    for (const frame of rack.devices) {
+      const frameType = layoutStore.device_types.find(
+        (d) => d.slug === frame.device_type,
+      );
+      if (!isRailFrameType(frameType)) continue;
+      const items = rack.devices
+        .filter((child) => child.container_id === frame.id)
+        .map((child) => {
+          const spec = railDeviceSpec(
+            layoutStore.device_types.find((d) => d.slug === child.device_type),
+          );
+          return spec
+            ? { id: child.id, spec, xStartMM: railXStartOf(child) }
+            : null;
+        })
+        .filter(
+          (
+            item,
+          ): item is {
+            id: string;
+            spec: NonNullable<typeof item>["spec"];
+            xStartMM: number | undefined;
+          } => !!item,
+        );
+      if (items.length === 0) continue;
+      const layout = layoutRailItems(items, makeRailSpec(railLengthMm(rack)));
+      for (const item of layout.items) {
+        rails.set(item.id, {
+          xStartMM: item.xStartMM,
+          wMM: item.spec.wMM,
+          hMM: item.spec.hMM,
+          dMM: item.spec.dMM,
+          heat: item.spec.heat,
+          // 器件跟着导轨架的绝对位置走（容器子设备自己的 position 是 0 起算的）
+          position: frame.position,
+          heightU: frameType?.u_height ?? 6,
+          containerId: frame.id,
+        });
+      }
+    }
+
     return rack.devices
-      .filter((placed) => !placed.container_id)
+      // HD board cards are rendered as individual 3D devices (each carries its
+      // own light array); rail devices likewise (they sit at real mm offsets on
+      // the DIN rail). Other container children are drawn inside their parent.
+      .filter(
+        (placed) =>
+          !placed.container_id ||
+          placed.device_type.startsWith("hd-card-") ||
+          rails.has(placed.id),
+      )
       .map((placed) => {
         const deviceType = layoutStore.device_types.find(
           (d) => d.slug === placed.device_type,
         );
+        const card = cards.get(placed.id);
+        const rail = rails.get(placed.id);
+        // 板卡坞自身也要知道列数（6U 坞 = 6 列，12U 坞 = 12 列），
+        // 否则 3D 会按默认 12 列画导轨/连接器，与实际卡槽对不上。
+        const bayColCount = deviceType?.slots?.filter(
+          (s) => s.mountKind === "bay",
+        ).length;
         return {
           id: placed.id,
           label:
@@ -191,12 +383,50 @@
             deviceType?.model ??
             deviceType?.name ??
             placed.device_type,
-          uHeight: deviceType?.u_height ?? 1,
+          uHeight: card ? card.heightU : rail ? rail.heightU : (deviceType?.u_height ?? 1),
           slotWidth: deviceType?.slot_width ?? 2,
-          position: placed.position,
+          // Board cards use carrier-resolved absolute U; a bare position 0
+          // would place them below the rack floor (yBottom = -1U).
+          // ⚠️ 不要额外 +6：yBottom = (position/6 - 1)·unitM 已经减过 1U，
+          // 再加 6 会让整块板卡比板卡坞高 1U（顶部戳出坞外、底部留一条空）。
+          position: card ? card.absoluteU * 6 : rail ? rail.position : placed.position,
           face: placed.face,
-          colour: placed.colour_override ?? deviceType?.colour ?? "#4a7a8a",
+          // 老布局的 device_types.colour 可能是统一的 other 色；板卡按型号兜底。
+          colour:
+            placed.colour_override ??
+            (placed.device_type.startsWith("hd-card-")
+              ? (findBoardCardType(placed.device_type)?.colour ?? deviceType?.colour)
+              : deviceType?.colour) ??
+            "#4a7a8a",
           isFullDepth: deviceType?.is_full_depth ?? true,
+          slug: deviceType?.slug,
+          hdLightCount: (deviceType?.custom_fields?.hdLightCount as number) ?? 0,
+          hdCardCode: findBoardCardType(deviceType?.slug ?? "")?.code,
+          hdLightLabels: findBoardCardType(deviceType?.slug ?? "")?.lights.map(
+            (l) => l.label,
+          ),
+          hdPortLabels: findBoardCardType(deviceType?.slug ?? "")?.lanPorts,
+          cardSlotCol: card?.col,
+          cardSlotCount: card?.count ?? (bayColCount ? bayColCount : undefined),
+          containerId: card?.containerId ?? rail?.containerId,
+          rail: rail
+            ? {
+                xStartMM: rail.xStartMM,
+                wMM: rail.wMM,
+                hMM: rail.hMM,
+                dMM: rail.dMM,
+                heat: rail.heat,
+              }
+            : undefined,
+          simCapability: simCapabilityOf(deviceType, placed.device_type) ?? undefined,
+          simOn: simStateOf(placed).on !== false,
+          simRemoved: simStateOf(placed).removed === true,
+          simLan: Object.fromEntries(
+            lanPortsOf(deviceType, placed.device_type).map((port) => [
+              port,
+              lanIsPlugged(placed, port),
+            ]),
+          ),
         } satisfies RackSceneDevice;
       });
   }
@@ -219,8 +449,11 @@
       name: rack.name,
       heightU: rack.height,
       widthIn: rack.width,
+      widthMm: rack.width_mm,
+      heightMm: rack.height_mm,
       depthMm: rack.depth_mm ?? 1000,
       formFactor: rack.form_factor,
+      doorType: rack.door_type,
       devices: toSceneDevices(rack),
     }));
   }
@@ -296,6 +529,8 @@
     const deviceType = layoutStore.device_types.find(
       (d) => d.slug === placed.device_type,
     );
+    const simCapability = simCapabilityOf(deviceType, placed.device_type);
+    const simState = simStateOf(placed);
     const binding = telemetry.bindings.find((b) => b.asset_id === deviceId);
     const frame = binding ? telemetry.getFrame(deviceId) : null;
     const runtime = binding ? telemetry.runtimes[binding.id] : undefined;
@@ -342,9 +577,22 @@
         : null;
 
     return {
+      rackId: owningRack.id,
+      deviceId,
       name,
       model: deviceType?.model ?? placed.device_type,
       rackName: owningRack.name,
+      simCapability,
+      simState,
+      simAction: simActionLabel(simCapability, simState),
+      simStateText: simStateLabel(simCapability, simState),
+      lanPorts: lanPortsOf(deviceType, placed.device_type),
+      lanStates: Object.fromEntries(
+        lanPortsOf(deviceType, placed.device_type).map((port) => [
+          port,
+          lanIsPlugged(placed, port),
+        ]),
+      ),
       uHeight: deviceType?.u_height ?? 1,
       face: FACE_TEXT[placed.face] ?? placed.face,
       binding,
@@ -507,6 +755,18 @@
     anchor = null;
   }
 
+  /**
+   * 3D 面板是覆盖在 2D 画布区域上的独立交互面。
+   * 指针 / 点击 / 双击 / 滚轮事件必须在此止步，不能再冒泡到 canvas-region
+   * 里的 2D 画布与 panzoom，否则点 3D 空白会同时触发「画布空白取消选中」、
+   * 双击 3D 空白会与画布手势重叠。
+   * 只 stopPropagation、不 preventDefault：面板内部按钮、弹窗滚动、OrbitControls
+   * 与 canvas 自身的拾取 / 双击关门都发生在目标阶段，不受影响。
+   */
+  function stopViewerEvent(event: Event): void {
+    event.stopPropagation();
+  }
+
   /** 关闭机柜弹窗：同时解除机柜选中（他柜恢复不透明） */
   function closeRackPopup(): void {
     pickedRack = null;
@@ -530,24 +790,48 @@
     const canvas = canvasEl;
     if (!canvas) return;
 
+    // 面板关闭期间布局变更留下的尾部重建已经过期：新控制器会在下面按当前
+    // racks 全量 rebuild，若不清掉，它会在 renderer.init() 期间再跑一次全量重建。
+    if (rebuildTimer !== undefined) {
+      window.clearTimeout(rebuildTimer);
+      rebuildTimer = undefined;
+    }
+
     let instance: RackSceneController | null = null;
     untrack(() => {
       try {
         instance = new RackSceneController(canvas);
+        instance.onInitError = (message) => {
+          sceneError = `WebGPU/WebGL2 渲染器初始化失败：${message}`;
+          // 初始化失败时撤掉加载环，否则会和错误提示叠在一起。
+          loadProgress = null;
+        };
+        // 管线预热可能长达 1–2s；把阶段与百分比交给加载环，避免用户看到
+        // 一个没有任何反馈的冻结视窗。done 之后覆盖层自动撤掉。
+        instance.onWarmProgress = (progress) => {
+          loadProgress = progress.done ? null : progress;
+        };
         instance.onSelectRack = (rackId) => {
           pickedRack = rackId;
           rackAnchor = null;
-          // 点空白处（rackId === null）必须把「活动机柜」一起清掉：
-          // 否则自动聚焦的 $effect 会退回读 layoutStore.activeRackId，
-          // 把刚刚复位成「全场景取景」的相机又推回上一个机柜上，
-          // 表现为"点了空白，取景却没复位"。
-          layoutStore.setActiveRack(rackId);
-          // 3D 内点选机柜时同步 2D 选中态，实现双向联动（2D→3D 见下方 sync 效果）
+          // 3D 内点选机柜时同步 2D 选中态（2D→3D 见下方 sync 效果）。
+          // ⚠️ 点地面 / 空白（rackId === null）只复位 3D 视图，绝不写 selection
+          // 或 activeRack：否则等价于触发了 2D 画布的空白单击，会把 2D 选中态清掉。
           if (rackId) {
+            layoutStore.setActiveRack(rackId);
             selection.selectRack(rackId);
-          } else if (!picked) {
-            selection.clearSelection();
           }
+        };
+        instance.onDoubleClickBlank = () => {
+          // 双击 3D 空白：用户明确要求同步复位 2D 画布选中。
+          // 只写共享真相源 selection，3D 侧清选中/关门/相机复位由下方同步 effect 完成，
+          // 避免在这里直接操作 controller 与 effect 抢同一份状态。
+          selection.clearSelection();
+          layoutStore.setActiveRack(null);
+          picked = null;
+          anchor = null;
+          pickedRack = null;
+          rackAnchor = null;
         };
         instance.onSelectDevice = (payload) => {
           picked = payload;
@@ -560,10 +844,9 @@
             // 3D 内选设备时同步 2D 选中态，实现双向联动
             selection.selectDevice(payload.rackId, payload.deviceId);
           } else if (!pickedRack) {
-            // 点在空白处：清空选中，并把相机复位到「全部设备都可见」
+            // 点在地面 / 空白：只复位 3D 相机并关门，2D 选中态保持不变。
             rackAnchor = null;
-            // 2D 侧的选中也要一起清掉，否则它会把 3D 选中态"顶回来"
-            selection.clearSelection();
+            instance?.closeAllDoors();
             if (view3D.autoFocus) instance?.resetView();
           }
         };
@@ -586,11 +869,19 @@
         };
         instance.onFrame = () => {
           const deviceId = picked?.deviceId ?? null;
+          if (
+            devicePopupEl &&
+            devicePopupEl.offsetWidth > 0 &&
+            devicePopupEl.offsetHeight > 0
+          ) {
+            popupSize.width = devicePopupEl.offsetWidth;
+            popupSize.height = devicePopupEl.offsetHeight;
+          }
           const next = deviceId
             ? (instance?.getDeviceAnchor(
                 deviceId,
-                devicePopupEl?.offsetWidth,
-                devicePopupEl?.offsetHeight,
+                popupSize.width,
+                popupSize.height,
               ) ?? null)
             : null;
           // 阈值过滤：避免每帧都触发 Svelte 更新
@@ -599,6 +890,8 @@
           } else if (
             !anchor ||
             anchor.flip !== next.flip ||
+            anchor.placement !== next.placement ||
+            anchor.occluded !== next.occluded ||
             Math.abs(anchor.x - next.x) > 0.5 ||
             Math.abs(anchor.y - next.y) > 0.5
           ) {
@@ -620,11 +913,30 @@
           }
 
           const rackId = picked ? null : pickedRack;
+          if (rackId && instance) {
+            const fraction = instance.getRackScreenFraction(rackId);
+            if (rackPopupNear) {
+              if (fraction <= RACK_POPUP_SHOW_FRACTION) rackPopupNear = false;
+            } else if (fraction >= RACK_POPUP_HIDE_FRACTION) {
+              rackPopupNear = true;
+            }
+          } else if (rackPopupNear) {
+            rackPopupNear = false;
+          }
+          // 弹窗被近景隐藏时 DOM 会卸载，用固定兜底尺寸算锚点，恢复显示时不跳位。
+          if (
+            rackPopupEl &&
+            rackPopupEl.offsetWidth > 0 &&
+            rackPopupEl.offsetHeight > 0
+          ) {
+            rackPopupSize.width = rackPopupEl.offsetWidth;
+            rackPopupSize.height = rackPopupEl.offsetHeight;
+          }
           const nextRack = rackId
             ? (instance?.getRackAnchor(
                 rackId,
-                rackPopupEl?.offsetWidth,
-                rackPopupEl?.offsetHeight,
+                rackPopupSize.width,
+                rackPopupSize.height,
               ) ?? null)
             : null;
           if (!nextRack) {
@@ -632,6 +944,8 @@
           } else if (
             !rackAnchor ||
             rackAnchor.flip !== nextRack.flip ||
+            rackAnchor.placement !== nextRack.placement ||
+            rackAnchor.occluded !== nextRack.occluded ||
             Math.abs(rackAnchor.x - nextRack.x) > 0.5 ||
             Math.abs(rackAnchor.y - nextRack.y) > 0.5
           ) {
@@ -643,6 +957,10 @@
         // 开发期把控制器挂到 window，供端到端探针读取引擎内部状态
         if (import.meta.env.DEV) {
           (window as unknown as Record<string, unknown>).__rack3d = instance;
+          // 线上反馈「画面卡死」时，让用户直接跑 __rack3dHealth() 就能拿到
+          // 冻结时长、最近 12 次 2D→3D 同步走的路径与耗时、预热超时次数。
+          (window as unknown as Record<string, unknown>).__rack3dHealth = () =>
+            instance?.health() ?? null;
         }
         rebuild();
         applyStatuses();
@@ -650,6 +968,7 @@
         instance.setRenderMode(view3D.renderMode);
         instance.setSceneTheme(view3D.sceneTheme);
         instance.setPlacementMode(view3D.placementMode);
+        syncOutlineColour();
         // 先复位取景（确定方位与范围），再套用持久化的相机/视角设置
         instance.resetView();
         instance.setCameraMode(view3D.cameraMode);
@@ -664,8 +983,14 @@
     });
 
     return () => {
+      if (rebuildTimer !== undefined) {
+        window.clearTimeout(rebuildTimer);
+        rebuildTimer = undefined;
+      }
       instance?.dispose();
       if (controller === instance) controller = null;
+      // 关闭面板时清掉加载态，下次打开从 0 重新开始。
+      loadProgress = null;
       if (import.meta.env.DEV) {
         delete (window as unknown as Record<string, unknown>).__rack3d;
       }
@@ -684,16 +1009,51 @@
     const racks = toSceneRacks();
     controller.setRacks(racks, {
       activeRackId: layoutStore.activeRackId,
-      showSidePanels: view3D.showSidePanels,
     });
     deviceCount = racks.reduce((sum, rack) => sum + rack.devices.length, 0);
+    // 拖板卡到空槽会重建设备投影（新 id → 新灯实例，blinkHz 归零）；
+    // 灯态注入原本只在控制器创建 / 遥测变化时跑，重建后必须重新注入，
+    // 否则新卡的灯不闪、退回默认色。这里补一次，保住动画与颜色。
+    applyStatuses();
   }
 
   function applyStatuses(): void {
     if (!controller) return;
-    controller.setDeviceStatuses(
-      view3D.driveByTelemetry ? buildStatusMap() : {},
-    );
+    const statuses = view3D.driveByTelemetry ? buildStatusMap() : {};
+    controller.setDeviceStatuses(statuses);
+
+    // HD board-card lights follow the card's device status when it has one:
+    // online=green solid, offline=grey, crit=red blink, warn=green blink.
+    // With no status at all (nothing bound yet) each card type shows its
+    // deterministic demo pattern instead, so all four appearances are visible.
+    for (const rack of layoutStore.racks) {
+      for (const placed of rack.devices) {
+        if (!placed.device_type.startsWith("hd-card-")) continue;
+        const type = layoutStore.device_types.find(
+          (d) => d.slug === placed.device_type,
+        );
+        const count = Math.min(
+          (type?.custom_fields?.hdLightCount as number) ?? 0,
+          32,
+        );
+        if (!count) continue;
+        const status = statuses[placed.id] ?? deriveStatus(placed.id);
+        const state: LightState =
+          status === "crit"
+            ? "fault"
+            : status === "warn"
+              ? "reconnecting"
+              : status === "online"
+                ? "normal"
+                : "offline";
+        const states: LightState[] = status
+          ? Array.from({ length: count }, () => state)
+          : demoLightStates(placed.device_type, count);
+        for (let i = 0; i < count; i += 1) {
+          controller.setBoardLight(placed.id, i, states[i] ?? state);
+        }
+      }
+    }
   }
 
   // 布局结构签名：只有几何相关的字段变化才需要重建场景。
@@ -707,12 +1067,56 @@
           rack.devices
             .map(
               (d) =>
-                `${d.id}@${d.position}@${d.face}@${d.device_type}@${d.colour_override ?? ""}@${d.name ?? ""}`,
+                // 导轨器件的横向坐标存在 custom_fields.railXStartMM 里；
+                // 不进签名的话 2D 拖完位置，3D 不会重建，位置永远停在old值。
+                // slot_id 决定板卡在坞内的 3D 列号；板卡子设备的 position 常同为 0，
+                // 只交换 slot_id 时旧签名不变，2D 排完序 3D 会停在旧位置。
+                // colour_override 只属于 2D 画布配色，不进 3D 几何签名：
+                // 改色若触发全量 setRacks()，WebGPU 编译会让视窗表现为卡死。
+                // 设备名同理不进签名（第 34 轮）：3D 里名字只在「复制板卡」时
+                // 写进图集小格，drawCardLabel() 画的是型号简称与灯态。
+                // 名字留在签名里会让改一次名就走全量重建（≈0.5–1s 冻结）。
+                `${d.id}@${d.position}@${d.face}@${d.device_type}@${railXStartOf(d) ?? ""}@${d.container_id ?? ""}@${d.slot_id ?? ""}`,
             )
             .join(","),
       )
       .join("|"),
   );
+
+  // 状态注入签名：只触发轻量动画，不进 layoutSignature（否则拔卡会重建几何、
+  // 动画根本来不及播）。缺省值按「开 / 插入」解释，与 3D 场景一致。
+  const simSignature = $derived(
+    orderedRacks()
+      .flatMap((rack) =>
+        rack.devices.map((device) => {
+          const state = simStateOf(device);
+          const lan = Object.entries(state.lan ?? {})
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([port, plugged]) => `${port}=${plugged ? 1 : 0}`)
+            .join(",");
+          return `${device.id}:${state.on ?? "d"}:${state.removed ?? "d"}:${lan}`;
+        }),
+      )
+      .join("|"),
+  );
+
+  const simStateMap = $derived.by<Record<string, SceneDeviceSimState>>(() => {
+    const map: Record<string, SceneDeviceSimState> = {};
+    for (const rack of orderedRacks()) {
+      for (const device of rack.devices) {
+        const state = simStateOf(device);
+        if (
+          state.on === undefined &&
+          state.removed === undefined &&
+          state.lan === undefined
+        ) {
+          continue;
+        }
+        map[device.id] = state;
+      }
+    }
+    return map;
+  });
 
   // 场景元素签名：位置/颜色/数量任一变化都需要重建
   const propSignature = $derived(
@@ -721,17 +1125,27 @@
       .join("|"),
   );
 
-  // 几何重建：只依赖布局签名与侧板开关。
-  // rebuild() 内部会读取 activeRackId，这些都包在 untrack() 里，
-  // 避免遥测每 2 秒触发一次全场景重建。
+  // 几何重建只依赖布局签名。控制器创建时 canvas effect 已按当前 racks 同步
+  // rebuild；这里不再因 sceneToken 追加一次延迟重建，避免它落在异步
+  // renderer.init() 期间，和 2D 连续编辑后的尾部重建叠在一起。
+  // rebuild() 内部会读取 activeRackId，这些都包在 untrack() 里。
   $effect(() => {
     void layoutSignature;
-    void view3D.showSidePanels;
+    untrack(() => scheduleRebuild());
+  });
+
+  // 状态注入只驱动动画：空开拨杆角度、板卡 2s 插拔 + 透明拾取占位。
+  $effect(() => {
     void sceneToken;
-    untrack(() => {
-      rebuild();
-      applyStatuses();
-    });
+    void simSignature;
+    untrack(() => controller?.setDeviceSimStates(simStateMap));
+  });
+
+  // GTAO 环境光遮蔽开关：只改后处理，不重建场景。
+  $effect(() => {
+    void sceneToken;
+    const enabled = view3D.gtao;
+    untrack(() => controller?.setGtaoEnabled(enabled));
   });
 
   // 机柜改名即时同步到 3D 顶部文字标签：走轻量 setRackName（只重绘标签纹理，
@@ -756,6 +1170,9 @@
     if (layoutId === lastLayoutId) return;
     lastLayoutId = layoutId;
     untrack(() => {
+      // 多页签切换：先让 3D 引擎暂存/复用该布局的场景快照，随后由
+      // layoutSignature 的 debounce rebuild 做增量对账（命中缓存时是 no-op）。
+      controller?.beginLayoutSwitch(layoutId);
       view3D.loadPropsFor(layoutId);
       controller?.resetView();
     });
@@ -780,6 +1197,27 @@
     const theme = view3D.sceneTheme;
     void sceneToken;
     untrack(() => controller?.setSceneTheme(theme));
+  });
+
+  // 选中轮廓颜色跟随**页面**主题（不是 3D 场景的黑/白主题）：
+  // 页面主题通过 <html data-app-theme> 切换，这里监听属性变化后重读 CSS 变量。
+  function syncOutlineColour(): void {
+    if (typeof document === "undefined") return;
+    const raw = getComputedStyle(document.documentElement)
+      .getPropertyValue("--colour-selection")
+      .trim();
+    if (raw) untrack(() => controller?.setOutlineColour(raw));
+  }
+
+  $effect(() => {
+    syncOutlineColour();
+    if (typeof document === "undefined") return;
+    const observer = new MutationObserver(() => syncOutlineColour());
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-app-theme", "class", "style"],
+    });
+    return () => observer.disconnect();
   });
 
   // 场景元素重建
@@ -837,6 +1275,9 @@
       pickedRack = null;
       rackAnchor = null;
       controller.clearSelection();
+      // 画布点空白 = 退出当前查看状态：相机复位的同时关掉所有柜门。
+      // 之前的实现只清选中，门会保持打开（用户报的 bug）。
+      controller.closeAllDoors();
       if (had && view3D.autoFocus) controller.resetView();
     });
   });
@@ -868,7 +1309,10 @@
   // 机柜顶部名称标签：选中某柜且弹出其弹窗时隐藏该柜标签（避免与弹窗标题重复）；
   // 弹窗关闭后自动恢复全部标签可见。重建场景后标签默认重新可见，此处会重新套用。
   $effect(() => {
-    const hiddenId = rackPopup && pickedRack ? pickedRack : null;
+    const hiddenId =
+      rackPopup && pickedRack && !rackPopupNear && !rackAnchor?.occluded
+        ? pickedRack
+        : null;
     void sceneToken;
     untrack(() => {
       if (!controller) return;
@@ -886,10 +1330,34 @@
   //   → 相机复位完立刻又 tween 回该机柜（现象：复位后跳回去聚焦）。
   //   selection 被清空时 selectedDeviceId / selectedRackId 必为 null，天然不会误触发。
   let lastFocusKey = "";
+  /** 上一次聚焦时「设备 id | 所在机柜 id」，用来识别跨柜移动。 */
+  let lastFocusDeviceRack = "";
+
+  /**
+   * 第 65 轮：聚焦层级按「板卡坞 / 导轨架聚焦自身，设备聚焦父级」。
+   *
+   * - 板卡（`hd-card-*`）→ 聚焦它所在的**板卡坞**
+   * - 导轨器件（空开 / 电源）→ 聚焦它所在的**导轨架**
+   * - 板卡坞 / 导轨架本身（没有 `container_id`）→ 聚焦**自身**
+   *
+   * 理由：这些操作（插拔、复制、横向拖动）改的都是整组零件，镜头怼到单个器件上
+   * 反而看不清全貌；聚焦到父级容器才能"看清楚操作"。
+   */
+  function resolveFocusTarget(deviceId: string): string {
+    for (const rack of layoutStore.racks) {
+      const placed = rack.devices.find((d) => d.id === deviceId);
+      if (!placed) continue;
+      return placed.container_id ?? deviceId;
+    }
+    return deviceId;
+  }
+
   $effect(() => {
+    const selectedType = selection.selectedType;
     const deviceId = selection.selectedDeviceId ?? null;
     const rackId = selection.selectedRackId ?? null;
-    const key = `${deviceId ?? ""}|${rackId ?? ""}`;
+    const groupId = selection.selectedGroupId ?? null;
+    const key = `${selectedType ?? ""}|${deviceId ?? ""}|${rackId ?? ""}|${groupId ?? ""}`;
     const token = sceneToken;
     if (!token) return;
     if (!view3D.autoFocus || key === lastFocusKey) {
@@ -898,14 +1366,56 @@
     }
     lastFocusKey = key;
     // 无选中 → 聚焦交给"复位"逻辑处理（sync 效果 / 点空白分支），这里不推相机
-    if (!deviceId && !rackId) return;
+    if (!deviceId && !rackId && !groupId) return;
     untrack(() => {
-      if (deviceId) controller?.focusDevice(deviceId);
-      else if (rackId) controller?.focusRack(rackId);
+      if (deviceId) {
+        const deviceRackKey = `${deviceId}|${rackId ?? ""}`;
+        const previous = lastFocusDeviceRack;
+        lastFocusDeviceRack = deviceRackKey;
+        // 第 65 轮：**跨柜移动**完成后聚焦到移入的柜子，并触发一次选中态
+        // （`setSelectedRack` 会顺带把柜门打开）。判据是「同一台设备换了机柜」，
+        // 单纯在同一个柜子里移动 / 复制不会走这里。
+        if (
+          previous.startsWith(`${deviceId}|`) &&
+          previous !== deviceRackKey &&
+          rackId
+        ) {
+          controller?.setSelectedRack(rackId);
+          controller?.focusRack(rackId);
+          return;
+        }
+        controller?.focusDevice(resolveFocusTarget(deviceId));
+      } else if (selectedType === "group" && groupId) {
+        lastFocusDeviceRack = "";
+        const group = layoutStore.rack_groups.find((g) => g.id === groupId);
+        const ids = group?.rack_ids?.length
+          ? group.rack_ids
+          : rackId
+            ? [rackId]
+            : [];
+        if (ids.length > 0) controller?.focusRackGroup(ids);
+        else if (rackId) controller?.focusRack(rackId);
+      } else if (rackId) {
+        lastFocusDeviceRack = "";
+        controller?.focusRack(rackId);
+      }
     });
   });
 
   function handleReset(): void {
+    controller?.resetView();
+  }
+
+  /** 完整复位：清 2D/3D 选中、关门、相机回到全景（与普通「重置视角」区分）。 */
+  function handleFullReset(): void {
+    selection.clearSelection();
+    layoutStore.setActiveRack(null);
+    picked = null;
+    pickedRack = null;
+    anchor = null;
+    rackAnchor = null;
+    controller?.clearSelection();
+    controller?.closeAllDoors();
     controller?.resetView();
   }
 
@@ -927,7 +1437,20 @@
 </script>
 
 {#if open}
-  <aside class="rack3d-panel" aria-label="3D 机柜视图">
+  <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <aside
+    class="rack3d-panel"
+    aria-label="3D 机柜视图"
+    onclick={stopViewerEvent}
+    ondblclick={stopViewerEvent}
+    onpointerdown={stopViewerEvent}
+    onpointerup={stopViewerEvent}
+    onmousedown={stopViewerEvent}
+    onmouseup={stopViewerEvent}
+    ontouchstart={stopViewerEvent}
+    ontouchend={stopViewerEvent}
+    onwheel={stopViewerEvent}
+  >
     <header class="rack3d-head">
       <h2 class="rack3d-title">3D 机柜视图</h2>
       <button
@@ -1006,6 +1529,72 @@
     <div class="rack3d-viewport" class:scene-light={view3D.sceneTheme === "light"}>
       <canvas bind:this={canvasEl}></canvas>
 
+      <!-- 加载覆盖层：预热完成前挡住画面，显示真实进度。
+           百分比来自控制器分批编译的回调，不是估算值。 -->
+      {#if loadProgress}
+        <div
+          class="rack3d-loading"
+          role="status"
+          aria-live="polite"
+          aria-label="3D 场景加载中，{loadProgress.percent}%"
+        >
+          <div class="rack3d-loading__ring">
+            <svg viewBox="0 0 56 56" aria-hidden="true">
+              <circle
+                class="rack3d-loading__track"
+                cx="28"
+                cy="28"
+                r="24"
+              ></circle>
+              <circle
+                class="rack3d-loading__bar"
+                class:spin={loadProgress.percent < 5}
+                cx="28"
+                cy="28"
+                r="24"
+                stroke-dasharray={loadProgress.percent < 5 ? "38 113" : "150.8"}
+                stroke-dashoffset={loadProgress.percent < 5
+                  ? 0
+                  : 150.8 * (1 - loadProgress.percent / 100)}
+              ></circle>
+            </svg>
+            <span class="rack3d-loading__pct">{loadProgress.percent}%</span>
+          </div>
+          <p class="rack3d-loading__phase">{loadProgress.phase}</p>
+          <p class="rack3d-loading__hint">
+            正在编译 3D 渲染管线，完成后自动显示画面
+          </p>
+        </div>
+      {/if}
+
+      {#if cameraHud}
+        <div class="camera-hud" role="status" aria-label="相机实时参数">
+          <span class="hud-line"
+            >相机 {cameraHud.mode === "ortho" ? "正交" : "透视"} · {cameraHud.preset}</span
+          >
+          <span class="hud-line"
+            >距离 <b>{cameraHud.distance.toFixed(2)}</b> m（{cameraHud.minDistance}–{cameraHud.maxDistance}）</span
+          >
+          <span class="hud-line"
+            >目标 {cameraHud.target.map((v) => v.toFixed(2)).join(", ")}</span
+          >
+          <span class="hud-line"
+            >{cameraHud.mode === "ortho"
+              ? `正交模拟 · FOV ${cameraHud.fov}° · 滚轮推拉距离`
+              : `FOV ${cameraHud.fov}°`}</span
+          >
+          <span class="hud-line"
+            >帧率 <b>{cameraHud.fps.toFixed(0)}</b> · 重绘 {cameraHud.redrawFps.toFixed(0)}/s · 调用 <b>{cameraHud.drawCalls}</b></span
+          >
+          <span class="hud-line"
+            >渲染 {cameraHud.renderMs.toFixed(0)}ms · 均 {cameraHud.renderMsAvg.toFixed(0)} · 峰 {cameraHud.renderMsMax.toFixed(0)}</span
+          >
+          <span class="hud-line"
+            >AO {cameraHud.gtaoQuality === "high" ? "高画质" : "交互"} · DPR ≤ {cameraHud.dprCap}</span
+          >
+        </div>
+      {/if}
+
       {#if sceneError}
         <div class="rack3d-error">
           <p>3D 视图初始化失败：{sceneError}</p>
@@ -1020,10 +1609,12 @@
       {/if}
 
       <!-- 三维场景内的二维数据卡片：定位到被点设备的屏幕投影处 -->
-      {#if popup && anchor}
+      {#if popup && anchor && !anchor.occluded}
         <div
           class="device-popup"
-          class:below={anchor.flip}
+          class:below={anchor.placement === "below"}
+          class:left={anchor.placement === "left"}
+          class:right={anchor.placement === "right"}
           style="left:{anchor.x}px; top:{anchor.y}px"
           role="dialog"
           aria-label="设备实时数据"
@@ -1056,6 +1647,40 @@
               <span class="s-name">位置</span>
             </div>
           </div>
+
+          <!-- 状态注入模拟：空开合/分闸、板卡插入/拔出，与 2D 编辑条同一口径 -->
+          {#if popup.simCapability}
+            <div class="popup-sim-row">
+              <span class="popup-sim-state"
+                >当前：{popup.simStateText ?? "—"}</span
+              >
+              <button
+                type="button"
+                class="popup-sim-button"
+                onclick={() =>
+                  toggleDeviceSimStateAt(popup.rackId, popup.deviceId)}
+              >{popup.simAction}</button
+              >
+            </div>
+          {/if}
+
+          <!-- 网络板卡：按 RJ45 口逐个插拔网线，动画由 3D 场景播放 -->
+          {#if popup.lanPorts.length > 0}
+            <div class="popup-sim-row">
+              <span class="popup-sim-state">网线</span>
+              <span class="popup-sim-buttons">
+                {#each popup.lanPorts as port (port)}
+                  <button
+                    type="button"
+                    class="popup-sim-button"
+                    onclick={() =>
+                      toggleDeviceLanStateAt(popup.rackId, popup.deviceId, port)}
+                  >{lanActionLabel(port, popup.lanStates[port] !== false)}</button
+                  >
+                {/each}
+              </span>
+            </div>
+          {/if}
 
           <!-- 动态模块：全部指标网格卡片，突出数值与名称，压缩弹窗面积 -->
           <div class="metric-grid" role="list" aria-label="设备实时指标">
@@ -1155,10 +1780,12 @@
       {/if}
 
       <!-- 机柜弹窗：机柜整体也是一个交互对象 -->
-      {#if rackPopup && rackAnchor}
+      {#if rackPopup && rackAnchor && !rackPopupNear && !rackAnchor.occluded}
         <div
           class="device-popup wide"
-          class:below={rackAnchor.flip}
+          class:below={rackAnchor.placement === "below"}
+          class:left={rackAnchor.placement === "left"}
+          class:right={rackAnchor.placement === "right"}
           style="left:{rackAnchor.x}px; top:{rackAnchor.y}px"
           role="dialog"
           aria-label="机柜数据"
@@ -1353,9 +1980,8 @@
       <button
         type="button"
         class="foot-btn"
-        class:active={view3D.showSidePanels}
-        onclick={() => view3D.setShowSidePanels(!view3D.showSidePanels)}
-        >侧板</button
+        title="清除选中、关闭柜门并复位相机"
+        onclick={handleFullReset}>复位</button
       >
       <button
         type="button"
@@ -1363,6 +1989,12 @@
         class:active={view3D.driveByTelemetry}
         onclick={() =>
           view3D.setDriveByTelemetry(!view3D.driveByTelemetry)}>遥测着色</button
+      >
+      <button
+        type="button"
+        class="foot-btn"
+        class:active={view3D.gtao}
+        onclick={() => view3D.setGtao(!view3D.gtao)}>GTAO</button
       >
       <button type="button" class="foot-btn" onclick={handleScreenshot}
         >导出图片</button
@@ -1557,6 +2189,120 @@
     height: 100%;
   }
 
+  /* 加载覆盖层：实色遮住未就绪的画面，环内显示真实百分比 */
+  .rack3d-loading {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    background: var(--drawer-bg, #14161c);
+    z-index: 3;
+  }
+
+  .rack3d-loading__ring {
+    position: relative;
+    width: 76px;
+    height: 76px;
+    display: grid;
+    place-items: center;
+  }
+
+  .rack3d-loading__ring svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+  }
+
+  .rack3d-loading__track,
+  .rack3d-loading__bar {
+    fill: none;
+    stroke-width: 3.5;
+  }
+
+  .rack3d-loading__track {
+    stroke: var(--colour-border);
+    opacity: 0.5;
+  }
+
+  .rack3d-loading__bar {
+    stroke: var(--colour-selection, #7aa2ff);
+    stroke-linecap: round;
+    transition: stroke-dashoffset 180ms linear;
+    transform-origin: 28px 28px;
+  }
+
+  /* 起步阶段（<5%）还没有真实占比：用一段旋转弧表示"正在处理"，
+     避免环看起来完全静止。 */
+  .rack3d-loading__bar.spin {
+    animation: rack3d-ring-spin 1.2s linear infinite;
+    transition: none;
+  }
+
+  @keyframes rack3d-ring-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .rack3d-loading__bar.spin {
+      animation: none;
+    }
+  }
+
+  .rack3d-loading__pct {
+    font-size: 15px;
+    font-weight: var(--font-weight-semibold, 600);
+    color: var(--colour-text);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .rack3d-loading__phase {
+    margin: 0;
+    font-size: var(--font-size-sm);
+    color: var(--colour-text);
+  }
+
+  .rack3d-loading__hint {
+    margin: 0;
+    font-size: 11px;
+    color: var(--colour-text-muted);
+  }
+
+  /* 右下角相机 HUD：只读参数，不拦截 3D 拾取 */
+  .camera-hud {
+    position: absolute;
+    right: var(--space-2, 8px);
+    bottom: var(--space-2, 8px);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 6px 9px;
+    border: 1px solid rgba(139, 233, 253, 0.22);
+    border-radius: 6px;
+    background: rgba(12, 16, 22, 0.72);
+    color: #c8d3df;
+    font: 11px/1.35 ui-monospace, SFMono-Regular, Consolas, monospace;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  .camera-hud .hud-line b {
+    color: #8be9fd;
+    font-weight: 700;
+  }
+
+  .scene-light .camera-hud {
+    background: rgba(255, 255, 255, 0.82);
+    border-color: rgba(0, 0, 0, 0.14);
+    color: #3a4250;
+  }
+
   .rack3d-hint,
   .rack3d-error {
     position: absolute;
@@ -1682,6 +2428,15 @@
     transform: translate(-50%, 14px);
   }
 
+  /* 上下都会挡住选中模型时，改挂到锚点左右两侧 */
+  .device-popup.left {
+    transform: translate(calc(-100% - 14px), -50%);
+  }
+
+  .device-popup.right {
+    transform: translate(14px, -50%);
+  }
+
   .popup-head {
     display: flex;
     align-items: center;
@@ -1725,6 +2480,50 @@
   .popup-close:hover {
     background: var(--colour-surface-hover);
     color: var(--colour-text);
+  }
+
+  .popup-sim-row {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2, 8px);
+    margin-top: var(--space-2, 8px);
+    padding: var(--space-2, 8px);
+    border-radius: 8px;
+    background: var(--colour-surface-raised);
+  }
+
+  .popup-sim-state {
+    font-size: var(--font-size-2xs, 10px);
+    color: var(--colour-text-muted);
+  }
+
+  .popup-sim-buttons {
+    display: inline-flex;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-1, 6px);
+    min-width: 0;
+  }
+
+  .popup-sim-button {
+    flex: none;
+    padding: 4px 8px;
+    white-space: nowrap;
+    border: 1px solid var(--colour-primary);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--colour-primary);
+    font-size: var(--font-size-2xs, 10px);
+    cursor: pointer;
+  }
+
+  .popup-sim-button:hover {
+    background: var(--colour-primary);
+    color: var(--colour-text-on-primary);
   }
 
   .popup-block {

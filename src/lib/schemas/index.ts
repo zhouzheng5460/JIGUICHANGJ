@@ -79,6 +79,7 @@ export const FormFactorSchema = z.enum([
   "4-post-cabinet",
   "wall-mount",
   "open-frame",
+  "hd",
 ]);
 
 /**
@@ -273,6 +274,8 @@ export const SlotSchema = z
       .max(50, "Height units cannot exceed 50U")
       .optional(),
     accepts: z.array(DeviceCategorySchema).optional(),
+    /** HD 布局架槽位类型：rail=滑轨、bay=板卡坞、blank=空板 */
+    mountKind: z.enum(["rail", "bay", "blank"]).optional(),
   })
   .passthrough();
 
@@ -632,6 +635,9 @@ const RackSchemaInput = z
       z.literal(21),
       z.literal(23),
     ]),
+    width_mm: z.number().positive().finite().optional(),
+    height_mm: z.number().positive().finite().optional(),
+    door_type: z.enum(["single", "double"]).default("single"),
     desc_units: z.boolean(),
     show_rear: z.boolean().default(true),
     form_factor: FormFactorSchema,
@@ -670,6 +676,9 @@ export const RackSchema = z
       z.literal(21),
       z.literal(23),
     ]),
+    width_mm: z.number().positive().finite().optional(),
+    height_mm: z.number().positive().finite().optional(),
+    door_type: z.enum(["single", "double"]).default("single"),
     desc_units: z.boolean(),
     show_rear: z.boolean().default(true),
     form_factor: FormFactorSchema,
@@ -1043,21 +1052,43 @@ export const LayoutSchema = LayoutSchemaBase.superRefine((data, ctx) => {
         });
       } else {
         // 3a. One child per cell: a (container, slot) pair holds at most one child.
+        //     HD 导轨（mountKind = "rail"）是例外：整条导轨只有一个槽位，能放几个
+        //     器件由器件的**实际宽度**决定（见 utils/hd-rail.ts 的 flex 排布），
+        //     所以导轨槽不按"一格一个"计。
+        const isRailSlot = slotById.get(device.slot_id)?.mountKind === "rail";
         const cellKey = `${device.container_id}::${device.slot_id}`;
-        if (claimedCells.has(cellKey)) {
-          ctx.addIssue({
-            code: z.ZodIssueCode.custom,
-            message: `Slot "${device.slot_id}" in container "${container.name ?? container.id}" is already occupied. Each cell holds one child.`,
-            path: ["racks", rackIndex, "devices", deviceIndex, "slot_id"],
-          });
-        } else {
-          claimedCells.add(cellKey);
+        if (!isRailSlot) {
+          if (claimedCells.has(cellKey)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `Slot "${device.slot_id}" in container "${container.name ?? container.id}" is already occupied. Each cell holds one child.`,
+              path: ["racks", rackIndex, "devices", deviceIndex, "slot_id"],
+            });
+          } else {
+            claimedCells.add(cellKey);
+          }
         }
 
         // 3b. Child must fit its cell (height_units / width_fraction).
         const slot = slotById.get(device.slot_id)!;
         const childForFit = deviceTypeBySlug.get(device.device_type);
-        if (childForFit) {
+        // HD layout frames use mountKind slots: height_units=1 means "full
+        // frame height" (not a 1U cell) and width_fraction is a column index.
+        // The fit rules below are for upstream carrier slots and would reject
+        // every HD board card (2U into a "1U" cell, 1.0 into a 1/12 column).
+        // Keep schema, canPlaceInSlot and isSlotCompatible in agreement:
+        // bay accepts only hd-card-*, rail/blank accept only non-cards.
+        if (slot.mountKind) {
+          const isCard = childForFit?.slug.startsWith("hd-card-") ?? false;
+          const fits = (slot.mountKind === "bay") === isCard;
+          if (!fits) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              message: `Device "${device.name ?? device.id}" cannot mount in ${slot.mountKind} slot "${device.slot_id}".`,
+              path: ["racks", rackIndex, "devices", deviceIndex, "slot_id"],
+            });
+          }
+        } else if (childForFit) {
           // Category fit: when a slot restricts accepted categories, the child's
           // category must be allowed. Mirrors canPlaceInSlot so schema and store
           // enforce identical slot rules (an empty/absent accepts allows all).

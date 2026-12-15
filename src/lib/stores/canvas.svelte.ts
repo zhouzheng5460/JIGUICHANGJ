@@ -158,6 +158,11 @@ export function getCanvasStore() {
     setPanzoomInstance,
     setCanvasElement,
     disposePanzoom,
+    // 中键平移由 panzoom-lifecycle 接管，借用与左键 panstart/panend 相同的屏蔽口径。
+    setPanning(panning: boolean) {
+      isPanning = panning;
+    },
+    commitViewport: scheduleViewportSave,
     zoomIn,
     zoomOut,
     setZoom,

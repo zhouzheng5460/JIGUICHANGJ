@@ -33,6 +33,12 @@ export function getBlockedSlots(
   const blocked: URange[] = [];
 
   for (const placedDevice of rack.devices) {
+    // Container children store a 0-indexed position *inside* their carrier,
+    // not a rack-absolute U. They are drawn within the parent and must not
+    // create rack-level hatching (which also produced duplicate key ranges
+    // when several cards shared slot position 0).
+    if (placedDevice.container_id) continue;
+
     // Find the device type to get height and depth.
     const deviceType = deviceLibrary.find(
       (d) => d.slug === placedDevice.device_type,

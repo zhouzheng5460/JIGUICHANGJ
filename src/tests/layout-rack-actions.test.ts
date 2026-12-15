@@ -484,7 +484,9 @@ describe("Layout Store", () => {
       const result = store.duplicateRack(rack!.id);
       expect(result.rack).toBeDefined();
       expect(result.rack!.id).not.toBe(rack!.id); // Must have unique ID
-      expect(result.rack!.name).toBe("First Rack (Copy)");
+      // 复制命名走 `withCopySuffix()`：原名 + 数字（旧口径 "… (Copy)" 已按用户
+      // 要求改成紧凑的数字后缀），所以这里不再断言 "(Copy)"。
+      expect(result.rack!.name).toBe("First Rack1");
       expect(result.error).toBeUndefined();
     });
 

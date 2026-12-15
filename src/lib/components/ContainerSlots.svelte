@@ -76,18 +76,36 @@
     slot: Slot,
     index: number,
   ): { x: number; y: number; width: number; height: number } {
+    // ---- HD layout frames: geometry driven by mountKind ----
+    // Rails / blank plates keep a single full-width row; only bay frames show
+    // a column grid, and only inside the frame (never across the whole rack).
+    const mountKind = slot.mountKind;
+    if (mountKind === "bay") {
+      // Board cage: 12 vertical columns side by side, each full frame height.
+      // Column position follows position.col, matching colAtX() on drops.
+      const col = slot.position?.col ?? index;
+      const colW = containerWidth / slots.filter((s) => s.mountKind === "bay").length;
+      return { x: col * colW, y: 0, width: colW, height: containerHeight };
+    }
+    if (mountKind) {
+      // rail: 4 columns; blank: 8 columns. Columns live in row 0 and both the
+      // renderer and colAtX() use width_fraction to find their boundaries.
+      const col = slot.position?.col ?? index;
+      const widthFraction = slot.width_fraction ?? 1;
+      return {
+        x: containerWidth * col * widthFraction,
+        y: 0,
+        width: containerWidth * widthFraction,
+        height: containerHeight,
+      };
+    }
+
+    // ---- Upstream containers: original row-based layout (unchanged) ----
     const widthFraction = slot.width_fraction ?? 1.0;
     const width = containerWidth * widthFraction;
-
-    // Use precomputed offset (O(1) lookup)
     const xOffset = cumulativeXOffsets[index] ?? 0;
-
-    // Default slot height to container height (single row)
-    // Future: support multi-row containers via height_units
     const heightUnits = slot.height_units ?? 1;
-    const totalRowHeight = containerHeight;
-    const height = heightUnits * totalRowHeight;
-
+    const height = heightUnits * containerHeight;
     return { x: xOffset, y: 0, width, height };
   }
 
@@ -137,6 +155,7 @@
   class="container-slots"
   class:shelf-style={isShelf}
   class:chassis-style={isChassis}
+  class:bay-style={slots.some((s) => s.mountKind === "bay")}
 >
   {#each slots as slot, index (slot.id)}
     {@const geometry = getSlotGeometry(slot, index)}
@@ -159,8 +178,10 @@
         ? ', selected'
         : ''}"
     />
-    <!-- Bay label for chassis containers (when slot has a name) -->
-    {#if isChassis && slot.name}
+    <!-- HD bay slot numbers / vacancy hints are rendered permanently by
+         RackDevice (not gated on selection); here we only draw the outline. -->
+    {#if slot.mountKind !== "bay" && isChassis && slot.name}
+      <!-- Bay label for chassis containers (when slot has a name) -->
       <text
         class="bay-label"
         x={geometry.x + geometry.width / 2}
@@ -177,6 +198,41 @@
 <style>
   .container-slots {
     pointer-events: none;
+  }
+
+  /* HD bay: dark well behind each card column, inset from the frame edge so
+     the cage reads as a recessed card slot field, not a flat fill.
+     Bay cells must NOT swallow pointer events: the cards sitting inside them
+     are the interactive elements (select / drag / delete). Without this the
+     overlay captures the click, the card never gets selected, and Delete
+     removes the whole cage instead of the card. */
+  .bay-style .container-slot {
+    fill: var(--hd-bay-well, rgba(12, 8, 28, 0.62));
+    stroke: var(--hd-bay-divider, rgba(150, 110, 220, 0.55));
+    stroke-width: 1;
+    stroke-dasharray: none;
+    pointer-events: none;
+    cursor: default;
+  }
+
+  .bay-style .container-slot:hover {
+    fill: var(--hd-bay-well, rgba(12, 8, 28, 0.62));
+  }
+
+  .bay-slot-number {
+    fill: var(--colour-text-muted, #9aa3b2);
+    font-size: 10px;
+    font-weight: 600;
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .bay-slot-empty {
+    fill: var(--colour-text-muted, #9aa3b2);
+    font-size: 12px;
+    opacity: 0.75;
+    pointer-events: none;
+    user-select: none;
   }
 
   .container-slot {

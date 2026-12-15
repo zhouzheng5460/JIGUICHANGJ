@@ -35,6 +35,12 @@ describe("device palette empty search state actions (#3007/R28a)", () => {
     return input;
   }
 
+  // The full device library mounts ~430 rows across 44 category/brand sections
+  // (jsdom: ~3.7s to render, ~3s to re-render on Clear). Under the full suite's
+  // parallel load that crosses the 10s default testTimeout, so these carry an
+  // explicit budget like the other palette suites do.
+  const PALETTE_RENDER_TIMEOUT = 60000;
+
   it("Clear search resets the query and the full device list returns", async () => {
     render(TestDevicePalette);
     const input = await searchForNoMatches();
@@ -56,7 +62,7 @@ describe("device palette empty search state actions (#3007/R28a)", () => {
         screen.getAllByTestId("device-palette-item").length,
       ).toBeGreaterThan(0);
     });
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 
   it("Clear search wins even when a debounced search update was already pending", async () => {
     vi.useFakeTimers();
@@ -100,7 +106,7 @@ describe("device palette empty search state actions (#3007/R28a)", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 
   it("Create custom device named <query> opens the create flow pre-filled with the query", async () => {
     let receivedName: string | undefined;
@@ -116,5 +122,5 @@ describe("device palette empty search state actions (#3007/R28a)", () => {
     );
 
     expect(receivedName).toBe("zzz-no-such-device");
-  });
+  }, PALETTE_RENDER_TIMEOUT);
 });

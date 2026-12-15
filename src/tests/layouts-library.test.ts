@@ -251,39 +251,35 @@ describe("buildLayoutRows", () => {
 });
 
 describe("nextDuplicateName", () => {
-  it("appends ' Copy' when no copy exists yet", () => {
-    expect(nextDuplicateName(["Homelab"], "Homelab")).toBe("Homelab Copy");
+  it("appends '1' when no copy exists yet", () => {
+    expect(nextDuplicateName(["Homelab"], "Homelab")).toBe("Homelab1");
   });
 
   it("numbers subsequent copies to avoid collisions", () => {
-    expect(nextDuplicateName(["Homelab", "Homelab Copy"], "Homelab")).toBe(
-      "Homelab Copy 2",
+    expect(nextDuplicateName(["Homelab", "Homelab1"], "Homelab")).toBe(
+      "Homelab2",
     );
     expect(
       nextDuplicateName(
-        ["Homelab", "Homelab Copy", "Homelab Copy 2"],
+        ["Homelab", "Homelab1", "Homelab2"],
         "Homelab",
       ),
-    ).toBe("Homelab Copy 3");
+    ).toBe("Homelab3");
   });
 
   it("treats names case-insensitively when detecting collisions", () => {
-    expect(nextDuplicateName(["homelab copy"], "Homelab")).toBe(
-      "Homelab Copy 2",
-    );
+    expect(nextDuplicateName(["homelab1"], "Homelab")).toBe("Homelab2");
   });
 
-  it("trims a whitespace-padded base name before appending Copy", () => {
-    expect(nextDuplicateName(["Homelab"], "  Homelab  ")).toBe("Homelab Copy");
+  it("trims a whitespace-padded base name before appending the number", () => {
+    expect(nextDuplicateName(["Homelab"], "  Homelab  ")).toBe("Homelab1");
   });
 
   it("detects a collision against the trimmed base name", () => {
-    expect(nextDuplicateName(["Homelab Copy"], " Homelab ")).toBe(
-      "Homelab Copy 2",
-    );
+    expect(nextDuplicateName(["Homelab1"], " Homelab ")).toBe("Homelab2");
   });
 
   it("falls back to the untitled placeholder for a blank base name", () => {
-    expect(nextDuplicateName([], "   ")).toBe(`${UNTITLED_LAYOUT_NAME} Copy`);
+    expect(nextDuplicateName([], "   ")).toBe(`${UNTITLED_LAYOUT_NAME}1`);
   });
 });

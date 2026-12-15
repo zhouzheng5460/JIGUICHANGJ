@@ -76,17 +76,31 @@ describe("VerbBarOverlay", () => {
       expect(after).toBeGreaterThan(before);
     });
 
-    it("flips the selected device's face when the flip verb is clicked", async () => {
+    it("duplicates the selected device when the duplicate verb is clicked", async () => {
+      const { layout, rackId, deviceId } = setupRackWithDevice("front");
+      const before = layout.getRackById(rackId)!.devices.length;
+      getSelectionStore().selectDevice(rackId, deviceId);
+      render(VerbBarOverlay, { props: { canvasEl: null } });
+
+      await clickVerb("Duplicate selection");
+
+      expect(layout.getRackById(rackId)!.devices.length).toBe(before + 1);
+    });
+
+    // The flip verb was deliberately dropped from the floating bar's device
+    // list (DEVICE_VERB_IDS) when the container-child / sim-state verbs landed:
+    // flipping lives in the 2D context menu (Rack.svelte's onflip) and the
+    // mobile inspector's row instead. verb-bars.test.ts asserts the same
+    // removal at the projection layer; this guards the rendered bar so a
+    // re-add to DEVICE_VERB_IDS cannot silently ship without a decision.
+    it("does not offer the flip verb on the floating device bar", () => {
       const { layout, rackId, deviceId } = setupRackWithDevice("front");
       getSelectionStore().selectDevice(rackId, deviceId);
       render(VerbBarOverlay, { props: { canvasEl: null } });
 
-      await clickVerb("Flip face");
-
       expect(
-        layout.getRackById(rackId)!.devices.find((d) => d.id === deviceId)!
-          .face,
-      ).toBe("rear");
+        screen.queryByRole("button", { name: "Flip face", hidden: true }),
+      ).toBeNull();
     });
   });
 

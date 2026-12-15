@@ -19,6 +19,10 @@ type PanzoomInstance = ReturnType<typeof panzoom>;
 export interface CanvasPanzoomOptions {
   minZoom: number;
   maxZoom: number;
+  /** 中键拖拽平移期间的画布状态回调（屏蔽选中/放置手势）。 */
+  onMiddlePanChange?: (panning: boolean) => void;
+  /** 中键平移结束后的视口落库回调。 */
+  onMiddlePanCommit?: () => void;
 }
 
 /**
@@ -80,7 +84,12 @@ export function createTouchDragThreshold(thresholdPx = DRAG_THRESHOLD_PX) {
  */
 export function createCanvasPanzoom(
   container: HTMLElement,
-  { minZoom, maxZoom }: CanvasPanzoomOptions,
+  {
+    minZoom,
+    maxZoom,
+    onMiddlePanChange,
+    onMiddlePanCommit,
+  }: CanvasPanzoomOptions,
 ): PanzoomInstance {
   // Claim all touch gestures for the canvas so the browser does not intercept
   // pans or pinches with native scrolling/zooming. Panzoom handles panning,
@@ -179,6 +188,90 @@ export function createCanvasPanzoom(
     filterKey: () => true,
   });
 
+  // panzoom 把「button===1」也当成左键；在容器空白区域（事件 target 就是容器本身）
+  // 捕获阶段 stopPropagation 不会阻止同一节点上的 panzoom mousedown 监听，于是
+  // panzoom 与这里的中键平移同时写 transform，表现为空白区域移动速度翻倍。
+  // 整段中键手势统一用 stopImmediatePropagation，并额外吞掉 mousemove。
+  const MIDDLE_BUTTON = 1;
+  const MIDDLE_BUTTON_MASK = 4;
+  let middlePanCleanup: (() => void) | null = null;
+
+  const onMiddleMouseEvent = (e: MouseEvent): void => {
+    if (e.button !== MIDDLE_BUTTON || !container.contains(e.target as Node)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+
+  const onMiddlePointerDown = (e: PointerEvent): void => {
+    if (e.pointerType !== "mouse" || e.button !== MIDDLE_BUTTON) return;
+    if (!container.contains(e.target as Node)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    middlePanCleanup?.();
+    // getTransform() 返回 panzoom 内部对象引用；moveTo() 会原地改它。
+    // 若直接保存引用，start.x 会随每次 moveTo 累加，表现为越拖越快。
+    const start = { ...instance.getTransform() };
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+    onMiddlePanChange?.(true);
+    try {
+      container.setPointerCapture(e.pointerId);
+    } catch {
+      // Tests may not implement pointer capture.
+    }
+
+    // panzoom 走的是 document 上的 mousemove；只拦 pointermove 不够。
+    const onMiddleMouseMove = (move: MouseEvent): void => {
+      if ((move.buttons & MIDDLE_BUTTON_MASK) === 0) return;
+      move.preventDefault();
+      move.stopImmediatePropagation();
+    };
+    const onMove = (move: PointerEvent): void => {
+      if (move.pointerId !== e.pointerId) return;
+      move.preventDefault();
+      move.stopImmediatePropagation();
+      const dx = move.clientX - startX;
+      const dy = move.clientY - startY;
+      if (Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) moved = true;
+      if (moved) instance.moveTo(start.x + dx, start.y + dy);
+    };
+    const cleanup = (): void => {
+      document.removeEventListener("mousemove", onMiddleMouseMove, true);
+      document.removeEventListener("pointermove", onMove, true);
+      document.removeEventListener("pointerup", onUp, true);
+      document.removeEventListener("pointercancel", onUp, true);
+      try {
+        container.releasePointerCapture(e.pointerId);
+      } catch {
+        // Capture may already be lost.
+      }
+      middlePanCleanup = null;
+    };
+    const onUp = (up: PointerEvent): void => {
+      if (up.pointerId !== e.pointerId) return;
+      cleanup();
+      // 与 panzoom 的 panend 口径一致：留给合成 click 一帧窗口后再解除屏蔽。
+      window.setTimeout(() => {
+        onMiddlePanChange?.(false);
+        if (moved) onMiddlePanCommit?.();
+      }, 50);
+    };
+    document.addEventListener("mousemove", onMiddleMouseMove, true);
+    document.addEventListener("pointermove", onMove, true);
+    document.addEventListener("pointerup", onUp, true);
+    document.addEventListener("pointercancel", onUp, true);
+    middlePanCleanup = cleanup;
+  };
+  // 挂在 window 捕获段：机柜/设备内部可能在上层吞掉 pointerdown，只有最外层
+  // 统一接管，空白与机柜区域才会走完全相同的中键平移路径。
+  window.addEventListener("pointerdown", onMiddlePointerDown, {
+    capture: true,
+  });
+  for (const type of ["mousedown", "mouseup", "click", "auxclick"] as const) {
+    window.addEventListener(type, onMiddleMouseEvent, { capture: true });
+  }
+
   // Wrap dispose to clean up the threshold listeners alongside panzoom's own.
   const originalDispose = instance.dispose.bind(instance);
   instance.dispose = () => {
@@ -188,6 +281,13 @@ export function createCanvasPanzoom(
     container.removeEventListener("touchmove", onTouchMove, {
       capture: true,
     });
+    window.removeEventListener("pointerdown", onMiddlePointerDown, {
+      capture: true,
+    });
+    for (const type of ["mousedown", "mouseup", "click", "auxclick"] as const) {
+      window.removeEventListener(type, onMiddleMouseEvent, { capture: true });
+    }
+    middlePanCleanup?.();
     originalDispose();
   };
 

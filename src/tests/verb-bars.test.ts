@@ -1,11 +1,12 @@
 import { describe, it, expect } from "vitest";
 import {
   DEVICE_VERB_IDS,
+  CONTAINER_CHILD_VERB_IDS,
   RACK_VERB_IDS,
   getVerbsForSelection,
   getSelectionVerbsWithState,
 } from "$lib/actions/verb-bars";
-import { getActionById } from "$lib/actions/registry";
+import { getActionById, resolveActionLabel } from "$lib/actions/registry";
 import type { ActionEnabledContext } from "$lib/actions/registry";
 
 /**
@@ -60,7 +61,7 @@ describe("verb-bars projection", () => {
         "move-device-up",
         "move-device-down",
         "move-device-slot",
-        "flip-device-face",
+        "toggle-sim-state",
         "duplicate-selection",
         "delete-selection",
       ]);
@@ -86,7 +87,6 @@ describe("verb-bars projection", () => {
       expect(result.map((a) => a.id)).toEqual([
         "move-device-up",
         "move-device-down",
-        "flip-device-face",
         "duplicate-selection",
         "delete-selection",
       ]);
@@ -96,12 +96,12 @@ describe("verb-bars projection", () => {
       const childCtx = { ...deviceCtx, canMoveDeviceSlot: true };
       const ids = getVerbsForSelection(childCtx).map((a) => a.id);
       expect(ids).toContain("move-device-slot");
-      // It sits between the up/down nudges and the face flip.
+      // It sits between the up/down nudges and the object verbs.
       expect(ids.indexOf("move-device-slot")).toBeGreaterThan(
         ids.indexOf("move-device-down"),
       );
       expect(ids.indexOf("move-device-slot")).toBeLessThan(
-        ids.indexOf("flip-device-face"),
+        ids.indexOf("duplicate-selection"),
       );
     });
 
@@ -152,7 +152,6 @@ describe("verb-bars projection", () => {
       expect(ids).toEqual([
         "move-device-up",
         "move-device-down",
-        "flip-device-face",
         "duplicate-selection",
         "delete-selection",
       ]);
@@ -163,6 +162,45 @@ describe("verb-bars projection", () => {
   describe("getVerbsForSelection - no selection", () => {
     it("returns an empty array when nothing is selected", () => {
       expect(getVerbsForSelection(emptyCtx)).toEqual([]);
+    });
+  });
+
+  describe("getVerbsForSelection - container child context", () => {
+    const childCtx: ActionEnabledContext = {
+      ...deviceCtx,
+      canMoveContainerChildLeft: true,
+      canMoveContainerChildRight: true,
+      // HD 导轨空开 / 板卡子模块才显示两态按钮。
+      simCapability: "switch",
+    };
+
+    it("uses horizontal position verbs instead of U/slot/flip verbs", () => {
+      expect(getVerbsForSelection(childCtx).map((a) => a.id)).toEqual(
+        CONTAINER_CHILD_VERB_IDS,
+      );
+      const ids = getVerbsForSelection(childCtx).map((a) => a.id);
+      expect(ids).not.toContain("move-device-up");
+      expect(ids).not.toContain("move-device-slot");
+      expect(ids).not.toContain("flip-device-face");
+    });
+
+    it("hides a boundary arrow while keeping the other one", () => {
+      const atLeft: ActionEnabledContext = {
+        ...childCtx,
+        canMoveContainerChildLeft: false,
+      };
+      expect(getVerbsForSelection(atLeft).map((a) => a.id)).toEqual([
+        "move-container-child-right",
+        "toggle-sim-state",
+        "duplicate-selection",
+        "delete-selection",
+      ]);
+    });
+
+    it("keeps both arrows visible (one disabled) in the mobile projection", () => {
+      const result = getSelectionVerbsWithState(childCtx);
+      expect(result.map((v) => v.id)).toEqual(CONTAINER_CHILD_VERB_IDS);
+      expect(result.every((v) => !v.disabled)).toBe(true);
     });
   });
 
@@ -243,7 +281,11 @@ describe("verb-bars projection", () => {
     });
 
     it("marks all device verbs enabled for a fully-capable device context", () => {
-      const childCtx = { ...deviceCtx, canMoveDeviceSlot: true };
+      const childCtx = {
+        ...deviceCtx,
+        canMoveDeviceSlot: true,
+        simCapability: "switch" as const,
+      };
       const result = getSelectionVerbsWithState(childCtx);
       for (const verb of result) {
         expect(verb.disabled).toBe(false);
@@ -273,6 +315,37 @@ describe("verb-bars projection", () => {
       const upVerb = result.find((v) => v.id === "move-device-up");
       const registryAction = getActionById("move-device-up");
       expect(upVerb?.label).toBe(registryAction?.label);
+    });
+  });
+
+  describe("toggle-sim-state", () => {
+    const action = getActionById("toggle-sim-state")!;
+
+    it("is hidden when the selected device has no simulation capability", () => {
+      expect(action.enabledWhen?.(deviceCtx)).toBe(false);
+      expect(getVerbsForSelection(deviceCtx).map((a) => a.id)).not.toContain(
+        "toggle-sim-state",
+      );
+    });
+
+    it("resolves the action the user will take, not the current state", () => {
+      const breakerOn: ActionEnabledContext = {
+        ...deviceCtx,
+        simCapability: "switch",
+        simOn: true,
+      };
+      const breakerOff = { ...breakerOn, simOn: false };
+      const cardIn: ActionEnabledContext = {
+        ...deviceCtx,
+        simCapability: "insertion",
+        simRemoved: false,
+      };
+      const cardOut = { ...cardIn, simRemoved: true };
+
+      expect(resolveActionLabel(action, breakerOn)).toBe("分闸（关）");
+      expect(resolveActionLabel(action, breakerOff)).toBe("合闸（开）");
+      expect(resolveActionLabel(action, cardIn)).toBe("拔出板卡");
+      expect(resolveActionLabel(action, cardOut)).toBe("插入板卡");
     });
   });
 
@@ -308,10 +381,9 @@ describe("verb-bars projection", () => {
       expect(verb?.disabled).toBe(true);
     });
 
-    it("flip-device-face is disabled when readOnly", () => {
+    it("flip-device-face is no longer projected into the device verb bar", () => {
       const result = getSelectionVerbsWithState(readOnlyCtx);
-      const verb = result.find((v) => v.id === "flip-device-face");
-      expect(verb?.disabled).toBe(true);
+      expect(result.find((v) => v.id === "flip-device-face")).toBeUndefined();
     });
 
     it("duplicate-selection is disabled when readOnly", () => {
@@ -330,6 +402,7 @@ describe("verb-bars projection", () => {
       const readWriteCtx: ActionEnabledContext = {
         ...deviceCtx,
         canMoveDeviceSlot: true,
+        simCapability: "switch",
         readOnly: false,
       };
       const result = getSelectionVerbsWithState(readWriteCtx);

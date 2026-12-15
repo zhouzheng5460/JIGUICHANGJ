@@ -22,6 +22,7 @@ import {
 } from "$lib/utils/collision";
 import { findDeviceType } from "$lib/utils/device-lookup";
 import { getDeviceDisplayName } from "$lib/utils/device";
+import { allowsRailMount } from "$lib/utils/hd-rail";
 import { screenToSVG } from "$lib/utils/coordinates";
 import { pendingCollisionFace } from "$lib/utils/effective-face";
 
@@ -68,7 +69,8 @@ export interface DropTargetResult {
   xOffsetInRack: number;
   feedback: DropFeedback;
   containerHoverInfo: ContainerHoverInfo | null;
-  dropPreview: DropPreview;
+  /** null = 不画 U 位置提示（板卡只落卡槽，不占机柜 U 位） */
+  dropPreview: DropPreview | null;
 }
 
 /**
@@ -191,6 +193,10 @@ export function resolveDropTarget(
     dims.rackPadding,
   );
 
+  // 同导轨内换位：容量计算要排除被拖动的那个器件
+  const draggedDeviceId =
+    excludeIndex !== undefined ? rack.devices[excludeIndex]?.id : undefined;
+
   const containerHover = detectContainerHover(
     rack,
     deviceLibrary,
@@ -201,6 +207,7 @@ export function resolveDropTarget(
     dims.rackHeight,
     dims.uHeight,
     faceFilter,
+    draggedDeviceId,
   );
 
   // Carrier-first: a sub-U / half-width device (including a chassis child) never
@@ -227,12 +234,16 @@ export function resolveDropTarget(
           dims.rackHeight,
           dims.uHeight,
           faceFilter,
+          draggedDeviceId,
         )
       : null;
 
   let feedback: DropFeedback;
   if (resolvableContainerTarget) {
     feedback = "valid";
+  } else if (allowsRailMount(device)) {
+    // HD 导轨器件（空开 / 电源 / 大电源）只能装在导轨架上：没落在导轨上就是无效
+    feedback = "invalid";
   } else if (carrierSlug) {
     // Synthesise a rail carrier at this U: validate its full rail footprint.
     const carrierHeight = getCarrierHeight(carrierSlug, deviceLibrary);
@@ -260,16 +271,24 @@ export function resolveDropTarget(
     );
   }
 
+  // HD 板卡只能落在板卡坞的卡槽里，不占机柜 U 位：拖它的时候不要再画
+  // 底部那条 U 位置红色虚线提示（落点由卡槽高亮表达）。导轨器件同理。
+  const isBoardCard = device.slug.startsWith("hd-card-");
+  const isRailDevice = allowsRailMount(device);
+
   return {
     targetU,
     xOffsetInRack,
     feedback,
     containerHoverInfo: containerHover,
-    dropPreview: {
-      position: targetU,
-      height: device.u_height,
-      feedback,
-    },
+    dropPreview:
+      isBoardCard || isRailDevice
+        ? null
+        : {
+            position: targetU,
+            height: device.u_height,
+            feedback,
+          },
   };
 }
 
@@ -298,11 +317,14 @@ export function resolveDropAction(
 
   // Carrier-first: a sub-U / half-width device must land inside a carrier.
   const carrierSlug = synthesizeCarrierForDevice(dragData.device);
+  const excludeIndex = deriveExcludeIndex(dragData, rack.id);
 
   // Drop into the cell under the cursor when hovering a container with a free,
   // fitting cell (y-aware: both column and row). Skipped on the failed-container
   // fallback re-resolution.
   if (!skipContainer) {
+    const draggedDeviceId =
+      excludeIndex !== undefined ? rack.devices[excludeIndex]?.id : undefined;
     const containerTarget = detectContainerDropTarget(
       rack,
       deviceLibrary,
@@ -313,6 +335,7 @@ export function resolveDropAction(
       dims.rackHeight,
       dims.uHeight,
       faceFilter,
+      draggedDeviceId,
     );
 
     if (containerTarget) {
@@ -326,13 +349,23 @@ export function resolveDropAction(
     }
   }
 
-  const excludeIndex = deriveExcludeIndex(dragData, rack.id);
+  // HD 导轨器件（空开 / 电源 / 大电源）只能装在导轨架上：既不能落在裸机柜 U 位上，
+  // 也不能被合成出来的载体收走 —— 导轨放不下就是放不下，绝不退化成"按 U 位摆进去"。
+  if (allowsRailMount(dragData.device)) {
+    return {
+      kind: "invalid",
+      feedback: "invalid",
+      targetU,
+      deviceHeight: dragData.device.u_height,
+      excludeIndex,
+      message: railRequirementMessage(dragData.device),
+    };
+  }
 
   // No container under the cursor: a carriable device synthesises (or fills) a
   // carrier at the target U via the store. Validate the carrier's full rail
   // footprint (height-matched: a 2U carrier needs 2U of clear rail).
-  if (carrierSlug) {
-    const carrierHeight = getCarrierHeight(carrierSlug, deviceLibrary);
+  if (carrierSlug) {    const carrierHeight = getCarrierHeight(carrierSlug, deviceLibrary);
     const carrierFeedback = getDropFeedback(
       rack,
       deviceLibrary,
@@ -447,6 +480,14 @@ export function resolveDropAction(
 export function chassisRequirementMessage(device: DeviceType): string {
   const name = device.model ?? device.slug;
   return `${name} must be placed in a chassis bay`;
+}
+
+/**
+ * HD 导轨器件没落在导轨架上时的提示（导轨放不下 / 拖到了裸机柜 U 位）。
+ */
+export function railRequirementMessage(device: DeviceType): string {
+  const name = device.model ?? device.slug;
+  return `${name} 只能装在导轨架上（当前导轨放不下或未落在导轨上）`;
 }
 
 /**

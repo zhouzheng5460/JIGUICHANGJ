@@ -61,7 +61,12 @@ describe("buildTime utilities", () => {
 
   describe("formatFullTimestamp", () => {
     it("should format Date object as full timestamp", () => {
-      const buildTime = new Date("2025-12-30T17:15:00Z");
+      // Built from local components, not a UTC ISO string: `formatFullTimestamp`
+      // goes through `toLocaleString(undefined, …)`, so a UTC instant renders in
+      // the runner's timezone and the day number would drift (a 17:15Z instant
+      // is already the 31st in UTC+8). Local components keep the assertion
+      // stable everywhere.
+      const buildTime = new Date(2025, 11, 30, 17, 15);
       const result = formatFullTimestamp(buildTime);
       // Result depends on locale, but should contain the date components
       expect(result).toContain("2025");

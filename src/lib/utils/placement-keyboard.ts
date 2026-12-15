@@ -16,6 +16,7 @@
 import type { Rack, DeviceType, DeviceFace } from "$lib/types";
 import { getDropFeedback } from "./dragdrop";
 import { requiresChassisBay } from "./collision";
+import { allowsRailMount } from "./hd-rail";
 import { pendingCollisionFace } from "./effective-face";
 
 /**
@@ -34,6 +35,8 @@ export function validStartPositions(
   // half-width device with no rail carrier) has no valid rail start position:
   // announcing one would be dishonest and Enter would fail (#2854).
   if (requiresChassisBay(device)) return [];
+  // HD 导轨器件（空开 / 电源）只能装在导轨架上，机柜 U 位上没有它的位置
+  if (allowsRailMount(device)) return [];
 
   // Widen a full-depth pending device to both faces so the keyboard cursor
   // matches the store's placement (#2925); see pendingCollisionFace.

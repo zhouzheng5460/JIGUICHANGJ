@@ -59,17 +59,10 @@ describe("loadStarterTemplates", () => {
 
     const templates = await loadStarterTemplates(fetcher);
 
-    expect(templates.map((t) => t.id)).toEqual([
-      "home-lab",
-      "network-closet",
-      "media-server",
-    ]);
+    // Derived from the manifest so adding a template stays a data-only change.
+    expect(templates.map((t) => t.id)).toEqual([...TEMPLATE_FILES]);
     // Each id maps to the layout actually parsed from that file.
-    expect(templates.map((t) => t.layout.name)).toEqual([
-      "home-lab",
-      "network-closet",
-      "media-server",
-    ]);
+    expect(templates.map((t) => t.layout.name)).toEqual([...TEMPLATE_FILES]);
   });
 
   it("skips a template whose fetch is not ok, keeping the rest", async () => {
@@ -81,7 +74,9 @@ describe("loadStarterTemplates", () => {
 
     const templates = await loadStarterTemplates(fetcher);
 
-    expect(templates.map((t) => t.id)).toEqual(["home-lab", "media-server"]);
+    expect(templates.map((t) => t.id)).toEqual(
+      TEMPLATE_FILES.filter((id) => id !== "network-closet"),
+    );
   });
 
   it("skips a template whose YAML fails schema validation", async () => {
@@ -95,7 +90,9 @@ describe("loadStarterTemplates", () => {
 
     const templates = await loadStarterTemplates(fetcher);
 
-    expect(templates.map((t) => t.id)).toEqual(["home-lab", "network-closet"]);
+    expect(templates.map((t) => t.id)).toEqual(
+      TEMPLATE_FILES.filter((id) => id !== "media-server"),
+    );
   });
 
   it("returns an empty array when every template fails to load", async () => {

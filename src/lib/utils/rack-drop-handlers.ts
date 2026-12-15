@@ -109,15 +109,145 @@ export function dispatchDropAction(
     case "container-drop": {
       if (!collisionContext?.layoutStore) break;
       const { layoutStore } = collisionContext;
-      const success = layoutStore.placeInContainer(
-        action.rackId,
-        action.slug,
-        action.containerTarget.containerId,
-        action.containerTarget.slotId,
-        action.containerTarget.position,
-      );
+      const target = action.containerTarget;
+      const rackNow = () =>
+        layoutStore.racks.find((r) => r.id === action.rackId);
+      const childIds = (rack: Rack | undefined) =>
+        (rack?.devices ?? [])
+          .filter((d) => d.container_id === target.containerId)
+          .map((d) => d.id);
+      const sourceId =
+        action.dragData.type === "rack-device" &&
+        action.dragData.sourceRackId === action.rackId &&
+        action.dragData.sourceIndex !== undefined
+          ? rackNow()?.devices[action.dragData.sourceIndex]?.id
+          : undefined;
+
+      // 落在已有模块上：对调两个模块位置，不新增也不删除。
+      if (sourceId && target.swapWithDeviceId) {
+        layoutStore.swapContainerChildren(
+          action.rackId,
+          target.containerId,
+          sourceId,
+          target.swapWithDeviceId,
+        );
+        break;
+      }
+
+      // 拖回自己原来的卡槽：什么也不做，避免「新建 + 删除源」产生抖动。
+      if (
+        sourceId &&
+        target.railInsertIndex === undefined &&
+        target.railXStartMM === undefined
+      ) {
+        const sourceDevice = rackNow()?.devices.find((d) => d.id === sourceId);
+        if (
+          sourceDevice?.container_id === target.containerId &&
+          sourceDevice.slot_id === target.slotId
+        ) {
+          break;
+        }
+      }
+
+      // ---- HD 导轨：自由横向摆位，坐标落到 railXStartMM ----
+      if (target.railXStartMM !== undefined) {
+        const currentIds = childIds(rackNow());
+
+        // 同一条导轨内拖动：只更新坐标，不新增也不删除。
+        if (sourceId && currentIds.includes(sourceId)) {
+          layoutStore.setDeviceRailX(
+            action.rackId,
+            sourceId,
+            target.railXStartMM,
+          );
+          break;
+        }
+
+        // 同柜已有器件拖到导轨空位：直接改 container_id/slot_id，保留 uuid。
+        // 旧的「新建 + 删除」会换 id，逼 3D 重建整柜并丢失灯 / 动画状态。
+        const relocated =
+          sourceId && action.dragData.sourceRackId === action.rackId
+            ? layoutStore.relocateContainerChild(
+                action.rackId,
+                sourceId,
+                target.containerId,
+                target.slotId,
+                target.position,
+              )
+            : false;
+        const success =
+          relocated ||
+          layoutStore.placeInContainer(
+            action.rackId,
+            action.slug,
+            target.containerId,
+            target.slotId,
+            target.position,
+          );
+        if (success) {
+          const newId = relocated
+            ? sourceId
+            : childIds(rackNow()).find((id) => !currentIds.includes(id));
+          if (newId) {
+            layoutStore.setDeviceRailX(
+              action.rackId,
+              newId,
+              target.railXStartMM,
+            );
+          }
+          if (
+            !relocated &&
+            action.dragData.type === "rack-device" &&
+            action.dragData.sourceRackId &&
+            action.dragData.sourceIndex !== undefined
+          ) {
+            layoutStore.removeDeviceFromRack(
+              action.dragData.sourceRackId,
+              action.dragData.sourceIndex,
+            );
+          }
+          break;
+        }
+        // 放置失败：走下面的通用回退（跳过容器再解析一次）
+        if (collisionContext.coords && collisionContext.dims) {
+          const fallbackAction = resolveDropAction(
+            collisionContext.coords,
+            collisionContext.dims,
+            collisionContext.rack,
+            collisionContext.deviceLibrary,
+            action.dragData,
+            collisionContext.faceFilter,
+            true,
+          );
+          dispatchDropAction(fallbackAction, callbacks, collisionContext);
+        }
+        break;
+      }
+
+      // 同柜板卡拖到空槽：保留原 device uuid，只换 container_id / slot_id。
+      // 这样 3D 走 cardSlot 实例快速路径，不再整柜重建、灯态也不会丢。
+      const relocated =
+        sourceId && action.dragData.sourceRackId === action.rackId
+          ? layoutStore.relocateContainerChild(
+              action.rackId,
+              sourceId,
+              action.containerTarget.containerId,
+              action.containerTarget.slotId,
+              action.containerTarget.position,
+            )
+          : false;
+      const success =
+        relocated ||
+        layoutStore.placeInContainer(
+          action.rackId,
+          action.slug,
+          action.containerTarget.containerId,
+          action.containerTarget.slotId,
+          action.containerTarget.position,
+        );
       if (success) {
         if (
+          !relocated &&
           action.dragData.type === "rack-device" &&
           action.dragData.sourceRackId &&
           action.dragData.sourceIndex !== undefined

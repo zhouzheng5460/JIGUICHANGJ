@@ -11,6 +11,7 @@
   import type { URange } from "$lib/utils/collision";
   import type { FormFactor } from "$lib/types";
   import { frameChromeFor } from "$lib/utils/rack-frame-chrome";
+  import { isBeamUnitFromFrames, BEAM_HEIGHT_U } from "$lib/utils/hd-frame";
 
   interface Props {
     /** Total rack width in pixels */
@@ -21,6 +22,10 @@
     railWidth: number;
     /** Rack form factor (drives the frame chrome) */
     formFactor: FormFactor;
+    /** HD cabinets show U-shaped crossbeams between layout bays */
+    isHd?: boolean;
+    /** 2U beam ranges derived from placed layout frames */
+    beamRanges?: Array<{ bottom: number; top: number }>;
     /** Top padding for rack name area */
     rackPadding: number;
     /** Height of one U in pixels */
@@ -62,6 +67,8 @@
     interiorWidth,
     railWidth,
     formFactor,
+    isHd = false,
+    beamRanges = [],
     rackPadding,
     uHeight,
     totalHeight,
@@ -284,6 +291,25 @@
   </pattern>
 </defs>
 
+<!-- HD crossbeams: 2U-high U-shaped members between layout bays -->
+{#if isHd}
+  <g class="hd-beams-layer" transform="translate(0, {rackPadding + railWidth})">
+    {#each Array(rackHeight).fill(null) as _b, i (i)}
+      {@const uPosition = rackHeight - i}
+      {#if isBeamUnitFromFrames(uPosition, beamRanges)}
+        <rect
+          class="hd-beam"
+          x={railWidth}
+          y={i * uHeight}
+          width={interiorWidth}
+          height={uHeight * BEAM_HEIGHT_U}
+          rx="2"
+        />
+      {/if}
+    {/each}
+  </g>
+{/if}
+
 <!-- Blocked Slots Overlay (renders before devices so devices appear on top) -->
 {#if blockedSlots.length > 0}
   {@const slotHeight = (slot: { bottom: number; top: number }) =>
@@ -444,6 +470,17 @@
   .blocked-slot-pattern {
     pointer-events: none;
     opacity: 0.9;
+  }
+
+  /* HD U-shaped crossbeams between layout bays */
+  .hd-beams-layer {
+    pointer-events: none;
+  }
+
+  .hd-beam {
+    fill: var(--colour-frame, rgba(120, 130, 145, 0.35));
+    stroke: var(--colour-frame-stroke, rgba(60, 70, 85, 0.6));
+    stroke-width: 1;
   }
 
   /* Respect reduced motion - no pulse */

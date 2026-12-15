@@ -53,6 +53,13 @@ export type ActionId =
   | "move-device-up"
   | "move-device-down"
   | "move-device-slot"
+  | "move-container-child-left"
+  | "move-container-child-right"
+  | "toggle-sim-state"
+  | "toggle-lan-port-0"
+  | "toggle-lan-port-1"
+  | "toggle-lan-port-2"
+  | "toggle-lan-port-3"
   | "flip-device-face"
   | "focus-rack"
   | "export-rack"
@@ -167,12 +174,54 @@ export interface ActionEnabledContext {
    * cells. False for full-width devices and single-cell carriers (#2322).
    */
   canMoveDeviceSlot: boolean;
+  /** 选中的是板卡坞 / 导轨内子模块，且还能向左移动一个位置。 */
+  canMoveContainerChildLeft?: boolean;
+  /** 选中的是板卡坞 / 导轨内子模块，且还能向右移动一个位置。 */
+  canMoveContainerChildRight?: boolean;
+  /** 选中器件是否支持开关 / 插拔状态模拟。 */
+  simCapability?: "switch" | "insertion" | null;
+  /** 空开当前是否合闸（仅 switch 能力有意义）。 */
+  simOn?: boolean;
+  /** 板卡当前是否拔出（仅 insertion 能力有意义）。 */
+  simRemoved?: boolean;
+  /** 网络板卡的 RJ45 口标签，按面板顺序。 */
+  lanPorts?: string[];
+  /** 各 RJ45 口是否插着网线（缺省视为插入）。 */
+  lanPlugged?: Record<string, boolean>;
   /**
    * Whether the layout is in read-only mode (presentation safety valve). When
    * true, all mutation verbs are disabled regardless of selection state. Set
    * to false for normal edit mode.
    */
   readOnly: boolean;
+}
+
+/** 每个 RJ45 口一个独立按钮；型号最多 4 口，日常网络板卡是 LAN1 / LAN2。 */
+const LAN_PORT_ACTION_IDS: ActionId[] = [
+  "toggle-lan-port-0",
+  "toggle-lan-port-1",
+  "toggle-lan-port-2",
+  "toggle-lan-port-3",
+];
+
+function lanPortAction(id: ActionId, index: number): ActionDefinition {
+  const portOf = (ctx: ActionEnabledContext): string | undefined =>
+    ctx.lanPorts?.[index];
+  return {
+    id,
+    label: `切换网线 ${index + 1}`,
+    scope: "selection",
+    bindings: [],
+    labelForContext: (ctx) => {
+      const port = portOf(ctx);
+      if (!port) return undefined;
+      const plugged = ctx.lanPlugged?.[port] !== false;
+      return plugged ? `拔出网线 ${port}` : `插入网线 ${port}`;
+    },
+    enabledWhen: (ctx) =>
+      !ctx.readOnly && ctx.isDeviceSelected && !!portOf(ctx),
+    keywords: ["网线", "插拔", "LAN", "网口"],
+  };
 }
 
 /**
@@ -331,6 +380,46 @@ export const ACTION_REGISTRY: ActionDefinition[] = [
     helpGroup: "Editing",
     keywords: ["copy", "clone"],
   },
+  {
+    id: "move-container-child-left",
+    label: "左移模块",
+    scope: "selection",
+    bindings: [],
+    enabledWhen: (ctx) =>
+      !ctx.readOnly && ctx.canMoveContainerChildLeft === true,
+    keywords: ["left", "bay", "rail", "container"],
+  },
+  {
+    id: "move-container-child-right",
+    label: "右移模块",
+    scope: "selection",
+    bindings: [],
+    enabledWhen: (ctx) =>
+      !ctx.readOnly && ctx.canMoveContainerChildRight === true,
+    keywords: ["right", "bay", "rail", "container"],
+  },
+  {
+    id: "toggle-sim-state",
+    label: "切换状态",
+    // 按钮文案显示「点击后会发生什么」：空开开→「分闸（关）」，关→「合闸（开）」；
+    // 板卡插入→「拔出板卡」，拔出→「插入板卡」。
+    labelForContext: (ctx) => {
+      if (ctx.simCapability === "switch") {
+        return ctx.simOn === false ? "合闸（开）" : "分闸（关）";
+      }
+      if (ctx.simCapability === "insertion") {
+        return ctx.simRemoved === true ? "插入板卡" : "拔出板卡";
+      }
+      return undefined;
+    },
+    scope: "selection",
+    bindings: [],
+    enabledWhen: (ctx) =>
+      !ctx.readOnly && ctx.isDeviceSelected && !!ctx.simCapability,
+    keywords: ["开关", "空开", "拔出", "插入", "板卡", "状态"],
+  },
+  // 网络板卡：按 RJ45 口逐个插拔网线（2D 编辑条 / 弹窗共用同一批动作）
+  ...LAN_PORT_ACTION_IDS.map((id, index) => lanPortAction(id, index)),
   {
     id: "flip-device-face",
     label: "Flip face",
