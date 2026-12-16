@@ -2416,3 +2416,100 @@ HD → `round(74×22×815/2200)` = **603px**；旧机柜（无 `height_mm`）像
 
 截图 `tools/_export-hd.png`：HD 柜按新宽度绘制，板卡坞有标题带 + 01..12 编号 + 板卡，
 导轨架有蓝色安装板 + DIN 轨道 + 空开，图例列出 `空开 (36×98mm)`。
+
+---
+
+## 四十九、第 74 轮
+
+### 需求
+
+> 去掉 3D 渲染窗口单击非机柜空白区域的 2D 画布选中移除功能；鼠标单击 3D 视窗的空白区域不触发任何事件。
+
+### 改动
+
+第 72 轮把「单击空白」做成「同步清 2D 选中、不复位相机」，本轮按用户要求**整体撤销**，
+并且要的是真正的**无事件**（连 3D 自己的选中都不动），所以必须在引擎层提前返回 ——
+只在 viewer 里把回调改空是不够的：`pick()` 已经先跑过 `setSelectedRack(null)`，
+3D 轮廓照样会消失。
+
+`rack-scene.ts` 的 `pick()`：
+
+```ts
+const { rackId, device } = this.hitTestRacks();
+
+// 第 74 轮：单击**空白区域**（既没命中机柜也没命中设备）不触发任何事件 ——
+// 不清 3D 选中、不改活动机柜、不回调 viewer、不动相机 / 门。
+if (rackId === null && device === null) return;
+```
+
+必须放在 `setSelectedRack` / 任何回调**之前**，否则就不是「什么都不发生」。
+
+`Rack3DViewer.svelte` 侧只需更新注释：`onSelectRack(null)` / `onSelectDevice(null)`
+现在**只**由「xray 模式下点到机柜外壳」触发（外壳在 xray 下不参与选中，仍按点空白处理），
+`blankClickSuppressReset` 保留为这条路径服务。双击空白（`onDoubleClickBlank`）不变，
+它本来就显式做 `clearSelection + closeAllDoors + resetView`。
+
+### 实测（`tools/_probe-blank-click.mjs`，断言已按新契约改写）
+
+```
+① 初始：            engineRack = 该柜，2D selected = true，cam [0,3.9,23.33]
+② 3D 点机柜后：     同上（本来就选中）
+③ 3D 单击空白后：   engineRack / 2D selected / cam **全部不变**
+④ 2D 画布点机柜后： 仍然选中
+⑤ 3D 双击空白后：   engineRack = null，2D selected = false，cam [13.96,11.25,18.53]
+✅ 8 项断言全通过；控制台无错误
+```
+
+注意：⑤ 用的是与 ③ **同一个屏幕点**，说明该点确实是空白（双击能复位、单击无反应）。
+
+---
+
+## 五十、第 75 轮
+
+### 需求
+
+> 2D 画布的单击空白等价于 3D 渲染里的双击空白。
+
+### 现状（先实测再改）
+
+`tools/_probe-canvas-blank-click.mjs` 实测发现 2D 画布空白单击**并没有**等价于 3D 双击空白：
+
+| 动作 | 3D 双击空白 | 2D 画布单击空白（改前） |
+|---|---|---|
+| 清 2D / 3D 选中 | ✅ | ✅ |
+| 清 `activeRackId` | ✅ | ❌ **没清** |
+| 关所有柜门 | ✅ | ✅（靠「无选中」effect） |
+| 相机回全景 | ✅ | ✅（靠「无选中」effect） |
+| **什么都没选中时也复位** | ✅ | ❌ **什么都不做** |
+
+根因：`Canvas.svelte` 的 `handleCanvasClick` 只调 `selectionStore.clearSelection()`，
+而 `selection.clearSelection()` **不会**清 `activeRackId`（见 Rack3DViewer 里那条
+「判断依据只能取 selection store」的注释）；3D 侧的关门 / 复位完全依赖「无选中」
+同步 effect —— selection 早已是空时点空白不会触发任何 effect。
+
+### 改动
+
+1. `three/view.svelte.ts`：新增「点空白复位」请求计数 `resetRequests` + `requestFullReset()`。
+   2D 组件不该直接碰 3D 控制器，只 +1，由 `Rack3DViewer` 的 `$effect` 消费；
+   3D 面板没开时没人消费，2D 侧不受影响。
+2. `Rack3DViewer.svelte`：抽出 `resetFromBlank()`（清选中 + 清 activeRackId + 清 picked/anchor +
+   `controller.clearSelection()` + `closeAllDoors()` + `autoFocus` 时 `resetView()`），
+   `onDoubleClickBlank` 与新的 `resetRequests` effect **共用**它 —— 两条路径不可能再跑偏。
+3. `Canvas.svelte` 的 `handleCanvasClick`：`clearSelection()` 之外补
+   `layoutStore.setActiveRack(null)` + `view3D.requestFullReset()`。
+
+### 实测
+
+`tools/_probe-canvas-blank-click.mjs`（8 项断言全通过）：
+
+```
+① 3D 点机柜后：        engineRack = 该柜，activeRackId = 该柜，cam [0,3.9,23.33]
+② 2D 空白单击后：      engineRack = null，activeRackId = null，2D 取消选中，cam [13.96,11.25,18.53]
+③ 拖拽旋转后（无选中）：cam [-8.96,19.38,15.05]，选中仍为空
+④ 再点 2D 空白：       cam [12.79,10.4,16.98] —— **无选中时也复位**
+```
+
+④ 的机位与 ② 不完全相同是预期的：`resetView()` 按 `sceneBox()` 取景，
+门开合会改变包围盒（② 时门还开着，④ 时门已关），所以只断言「相机动了 + 回到预设机位附近」。
+
+回归：`tools/_probe-blank-click.mjs`（第 74 轮）8 项仍全通过 —— 3D 单击空白依旧无事件。

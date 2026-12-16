@@ -173,8 +173,10 @@
   /** 当前选中的机柜（机柜整体也是可交互对象） */
   let pickedRack = $state<string | null>(null);
   /**
-   * 第 72 轮：3D **单击**空白（地面 / 背景）只同步清选中，不关门、不复位相机
-   * —— 复位是**双击**的语义。由 `onSelectRack(null)` 置位，下方「无选中」
+   * 第 74 轮：3D **单击空白**（地面 / 背景）现在在引擎 `pick()` 里就提前返回，
+   * 根本不会回调到这里 —— 单击空白不触发任何事件（不清 2D 选中、不关门、不复位）。
+   * 这个标记只服务「点到 xray 机柜外壳」这条仍然会走 `onSelectRack(null)` 的路径：
+   * 它同步清选中但不关门 / 不复位相机（复位是**双击**的语义），由下方「无选中」
    * 同步 effect 消费一次后清零。
    */
   let blankClickSuppressReset = false;
@@ -935,28 +937,18 @@
             selection.selectRack(rackId);
             return;
           }
-          // 第 72 轮：点地面 / 背景必须**同步清掉 2D 选中**。
-          // 旧实现刻意不写 selection（「只复位 3D 视图」），结果是 3D 已经清选中、
-          // 2D 画布还留着机柜选中 —— 两侧不对齐，而且再点那个机柜既选不中也不聚焦
-          // （selection key 没变，聚焦 effect 直接判重返回）。
+          // 第 74 轮：**单击空白已经不会走到这里**（引擎 pick() 提前返回）。
+          // 剩下的唯一来源是 xray 模式点到机柜外壳 —— 那里按「点空白」处理，
+          // 必须**同步清掉 2D 选中**，否则 3D 已清、2D 还留着机柜选中，两侧不对齐，
+          // 再点那个机柜既选不中也不聚焦（selection key 没变，聚焦 effect 判重返回）。
           // 只在**真的会改变 selection** 时才置抑制标记，避免「没东西可清」时残留、
           // 误吞掉下一次 2D 画布空白单击的复位。
           blankClickSuppressReset = selection.selectedType !== null;
           selection.clearSelection();
         };
         instance.onDoubleClickBlank = () => {
-          // 双击 3D 空白：用户明确要求同步复位 2D 画布选中。
-          selection.clearSelection();
-          layoutStore.setActiveRack(null);
-          picked = null;
-          anchor = null;
-          pickedRack = null;
-          rackAnchor = null;
-          // 第 72 轮：双击前的两次单击已经把 selection 清掉了，下方同步 effect 的
-          // 「无选中」分支不会再跑 —— 关门 / 相机复位必须在这里显式做。
-          blankClickSuppressReset = false;
-          instance?.closeAllDoors();
-          if (view3D.autoFocus) instance?.resetView();
+          // 第 75 轮：与 2D 画布单击空白共用同一套「点空白复位」动作。
+          resetFromBlank();
         };
         instance.onSelectDevice = (payload) => {
           picked = payload;
@@ -969,8 +961,8 @@
             // 3D 内选设备时同步 2D 选中态，实现双向联动
             selection.selectDevice(payload.rackId, payload.deviceId);
           } else if (!pickedRack) {
-            // 第 72 轮：单击空白**不再**关门 / 复位相机 —— 复位是双击的语义。
-            // 选中态已经在 onSelectRack(null) 里同步清掉了。
+            // 单击空白不会走到这里（引擎提前返回）；这条分支只服务「点中机柜但
+            // 没点中设备」，此时机柜弹窗由 onSelectRack 接管，不要关门 / 复位相机。
             rackAnchor = null;
           }
         };
@@ -1432,7 +1424,8 @@
       pickedRack = null;
       rackAnchor = null;
       controller.clearSelection();
-      // 第 72 轮：这次清选中是 **3D 单击空白**触发的 —— 只清选中，不关门、不复位相机。
+      // 第 74 轮：这次清选中是 **xray 下点到机柜外壳**触发的 —— 只清选中，
+      // 不关门、不复位相机。单击真正的空白区域已经不会走到这里（引擎提前返回）。
       // 复位留给双击（onDoubleClickBlank 里显式做）。
       if (blankClickSuppressReset) {
         blankClickSuppressReset = false;
@@ -1568,6 +1561,39 @@
   function handleReset(): void {
     controller?.resetView();
   }
+
+  /**
+   * 「点空白复位」——3D 双击空白与 **2D 画布单击空白**共用这一套动作：
+   * 清 2D/3D 选中、清 activeRackId、关所有柜门、相机回全景。
+   *
+   * 必须在这里显式关门 / 复位：单击空白已经不会改 selection（引擎 `pick()` 提前
+   * 返回），「无选中」同步 effect 不保证会跑；2D 侧同理 —— selection 早已是空时
+   * 点空白不会触发任何 effect，但用户仍然期待「点空白 = 复位」。
+   */
+  function resetFromBlank(): void {
+    selection.clearSelection();
+    layoutStore.setActiveRack(null);
+    picked = null;
+    anchor = null;
+    pickedRack = null;
+    rackAnchor = null;
+    blankClickSuppressReset = false;
+    controller?.clearSelection();
+    controller?.closeAllDoors();
+    if (view3D.autoFocus) controller?.resetView();
+  }
+
+  // 第 75 轮：2D 画布单击空白 ≡ 3D 双击空白。Canvas.svelte 清掉 2D 侧的
+  // selection / activeRackId 后 +1 这个计数，3D 侧的关门 / 相机复位在这里做。
+  // 3D 面板没开时没有这个 effect，2D 侧行为不受影响。
+  $effect(() => {
+    const requests = view3D.resetRequests;
+    if (!requests) return;
+    untrack(() => {
+      if (!controller) return;
+      resetFromBlank();
+    });
+  });
 
   /** 完整复位：清 2D/3D 选中、关门、相机回到全景（与普通「重置视角」区分）。 */
   function handleFullReset(): void {

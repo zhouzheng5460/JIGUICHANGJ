@@ -4,6 +4,22 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Calendar Versioning](https://calver.org/).
 
+## [26.12.3] - 2026-12-16
+
+### 机柜 3D 配置器 · 单击空白语义修正
+
+本版本收敛第 74–75 轮改动：3D 视窗单击真正空白区域改为「无事件」，2D 画布单击空白则与 3D 双击空白语义统一。
+
+### Fixed
+
+- 3D 视窗单击空白区域不再触发任何事件：引擎 `pick()` 在未命中机柜或设备时提前返回，不清选中、不改活动机柜、不回调 viewer、不动门和相机；双击空白仍负责清选中与复位
+- 2D 画布单击空白现在等价于 3D 双击空白：除清选中外，还会清 `activeRackId`、关所有柜门并把相机复位到全景；即使当前没有任何选中也会复位
+- 新增 `resetRequests` / `requestFullReset()` 通道，让 2D 画布通过 3D 视图 store 请求复位，避免 2D 组件直接依赖 3D 控制器；`resetFromBlank()` 统一两条复位路径
+
+### Technical
+
+- `RACK3D.md` 补充第 74–75 轮需求、根因与实测断言
+
 ## [26.12.2] - 2026-12-16
 
 ### 机柜 3D 配置器 · 2D 比例对齐与 SVG 导出增强

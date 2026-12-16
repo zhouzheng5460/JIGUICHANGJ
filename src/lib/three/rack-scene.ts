@@ -12797,6 +12797,13 @@ export class RackSceneController {
 
     const { rackId, device } = this.hitTestRacks();
 
+    // 第 74 轮：单击**空白区域**（既没命中机柜也没命中设备）不触发任何事件 ——
+    // 不清 3D 选中、不改活动机柜、不回调 viewer、不动相机 / 门。
+    // 早期版本点空白会「清选中」，用户反馈这会连带清掉 2D 画布选中、造成两侧不对齐；
+    // 现在要清选中 / 复位请**双击**空白（handleDoubleClick → onDoubleClickBlank）。
+    // 必须在 setSelectedRack / 任何回调**之前**返回，才是真正的「什么都不发生」。
+    if (rackId === null && device === null) return;
+
     // 透视（xray）模式下**机柜外壳不参与选中**：
     // 柜体此时是半透明的，用户看到、想点的是柜内设备。若仍允许外壳选中，
     // 命中链上外壳必然排在设备前面，点哪儿都会先整柜选中，把设备级交互挡掉。

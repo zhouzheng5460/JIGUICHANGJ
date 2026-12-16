@@ -67,6 +67,15 @@ let armedProp = $state<PropKind | null>(null);
 /** 已摆放的场景元素 */
 let props = $state<SceneProp[]>(loadProps());
 
+/**
+ * 「点空白复位」请求计数。
+ *
+ * 2D 画布单击空白要等价于 3D 里双击空白（清选中 + 清 activeRackId + 关门 + 相机回全景），
+ * 但 2D 组件不该直接碰 3D 控制器，所以只在这里 +1，由 Rack3DViewer 的 effect 消费。
+ * 3D 面板没开时没人消费，2D 侧不受影响。
+ */
+let resetRequests = $state(0);
+
 function readProps(key: string): SceneProp[] {
   if (typeof localStorage === "undefined") return [];
   try {
@@ -140,6 +149,10 @@ export function get3DViewStore() {
     get props() {
       return props;
     },
+    /** 「点空白复位」请求计数：Rack3DViewer 用 $effect 监听它 */
+    get resetRequests() {
+      return resetRequests;
+    },
 
     set(next: boolean) {
       open = next;
@@ -181,6 +194,13 @@ export function get3DViewStore() {
     setPlacementMode(next: boolean) {
       placementMode = next;
       if (!next) armedProp = null;
+    },
+    /**
+     * 请求一次「点空白复位」——与 3D 内双击空白完全等价：
+     * 清 2D/3D 选中、清 activeRackId、关所有柜门、相机回全景。
+     */
+    requestFullReset() {
+      resetRequests += 1;
     },
     armProp(kind: PropKind | null) {
       armedProp = kind;

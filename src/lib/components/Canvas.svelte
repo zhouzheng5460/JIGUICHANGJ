@@ -14,6 +14,7 @@
   } from "$lib/stores/canvas.svelte";
   import { getViewportStore } from "$lib/utils/viewport.svelte";
   import { getPlacementStore } from "$lib/stores/placement.svelte";
+  import { get3DViewStore } from "$lib/three/view.svelte";
   import { debug } from "$lib/utils/debug";
   import { useLongPress } from "$lib/utils/gestures";
   import {
@@ -127,6 +128,9 @@
   const canvasStore = getCanvasStore();
   const viewportStore = getViewportStore();
   const placementStore = getPlacementStore();
+  // 3D 视图 store：只用来发「点空白复位」请求（见 handleCanvasClick）。
+  // 它只依赖类型导入，不会把 three.js 拉进 2D 画布的模块图。
+  const view3D = get3DViewStore();
 
   // Multi-rack mode: access all racks
   const racks = $derived(layoutStore.racks);
@@ -352,6 +356,13 @@
       return;
     }
     selectionStore.clearSelection();
+    // 第 75 轮：2D 画布**单击空白**必须等价于 3D 里**双击空白**。
+    // 旧实现只清 selection —— activeRackId 留着（侧栏仍认为某台机柜是活动的），
+    // 3D 面板也不会关门 / 复位相机，两侧语义对不齐。
+    layoutStore.setActiveRack(null);
+    // 3D 侧的动作（关门 + 相机回全景）走 3D 视图 store 的请求计数，
+    // 由 Rack3DViewer 的 effect 消费；面板没开时没人消费，2D 不受影响。
+    view3D.requestFullReset();
   }
 
   function handleNewRack() {
