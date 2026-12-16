@@ -48,6 +48,47 @@ describe("rack physical dimensions", () => {
       const fake482 = rackWidthPx({ ...hd, width_mm: 482.6 });
       expect(hdPx).toBeGreaterThan(fake482);
     });
+
+    it("draws the 2D cabinet to its physical aspect ratio (matches 3D)", () => {
+      // U stack is height * U_HEIGHT_PX tall; width must keep widthMm / heightMm.
+      const px = rackWidthPx(hd);
+      expect(px).toBe(Math.round((74 * 22 * 815) / 2200));
+      const drawnRatio = px / (74 * 22);
+      expect(drawnRatio).toBeCloseTo(815 / 2200, 2);
+    });
+
+    it("is isotropic: horizontal px/mm equals vertical px/mm", () => {
+      const pxPerMmX = rackWidthPx(hd) / rackWidthMm(hd);
+      const pxPerMmY = (74 * 22) / rackHeightMm(hd);
+      expect(pxPerMmX).toBeCloseTo(pxPerMmY, 2);
+    });
+  });
+
+  describe("rackWidthPx regimes", () => {
+    it("leaves legacy racks on the 19-inch reference scale", () => {
+      expect(rackWidthPx({ width: 19, height: 42 })).toBe(220);
+      expect(rackWidthPx({ width: 23, height: 42 })).toBe(
+        Math.round((220 * 23 * 25.4) / (19 * 25.4)),
+      );
+    });
+
+    it("keeps the legacy scale when only one physical dimension is declared", () => {
+      // width_mm alone (no height_mm): vertical scale is still the standard U.
+      expect(rackWidthPx({ width: 19, height: 74, width_mm: 815 })).toBe(
+        Math.round((220 * 815) / (19 * 25.4)),
+      );
+      // height_mm alone (no width_mm): horizontal scale is still the 19" reference.
+      expect(rackWidthPx({ width: 19, height: 74, height_mm: 2200 })).toBe(220);
+    });
+
+    it("ignores non-positive physical overrides", () => {
+      expect(
+        rackWidthPx({ width: 19, height: 74, width_mm: 0, height_mm: 2200 }),
+      ).toBe(220);
+      expect(
+        rackWidthPx({ width: 19, height: 74, width_mm: 815, height_mm: -1 }),
+      ).toBe(Math.round((220 * 815) / (19 * 25.4)));
+    });
   });
 
   it("rejects non-positive overrides by falling back", () => {

@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Calendar Versioning](https://calver.org/).
 
+## [26.12.2] - 2026-12-16
+
+### 机柜 3D 配置器 · 2D 比例对齐与 SVG 导出增强
+
+本版本收敛第 73 轮改动：让 2D 画布中的 HD 机柜按物理宽高比绘制，与 3D 场景对齐；同时补齐 SVG / PNG 导出对板卡坞、导轨架及容器子设备的支持。
+
+### Fixed
+
+- 2D 画布 HD 机柜宽高比对齐 3D：`rackWidthPx()` 对同时声明 `width_mm` 与 `height_mm` 的机柜按物理宽高比折算，HD 柜宽度由 372px 调整为 603px；旧机柜仍保持 220px，只声明单一物理尺寸的机柜也沿用旧口径；`zoomToDevice()` 的双视图宽度改用 `rackWidthPx()`
+- SVG / PNG 导出支持板卡坞与导轨架：导出宽度改为逐机柜计算；容器子设备不再被当作机柜级设备整宽绘制，而是按父容器分组绘制；新增板卡坞标题带、下沉卡槽井与 12 列槽位编号，导轨架蓝色安装板、DIN 轨道及按 `railXStartMM` 毫米坐标排布的器件；HD 机柜补画 2U 横梁；图例中导轨器件标注实际毫米尺寸
+
+### Added
+
+- `rack-dimensions` 新增单测，覆盖 HD 机柜物理宽高比、横纵 px/mm 各向同性、旧机柜口径及只声明单一物理尺寸时的回归行为
+
+### Technical
+
+- `RACK3D.md` 补充第 73 轮根因分析、方案取舍与实测数据
+
 ## [26.12.1] - 2026-12-15
 
 ### 机柜 3D 配置器 · 首建性能与 HD 机柜一致性修复

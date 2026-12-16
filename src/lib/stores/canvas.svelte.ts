@@ -16,13 +16,13 @@ import {
 import { canvasDebug } from "$lib/utils/debug";
 import {
   U_HEIGHT_PX,
-  BASE_RACK_WIDTH,
   RAIL_WIDTH,
   BASE_RACK_PADDING,
   RACK_ROW_PADDING,
   DUAL_VIEW_GAP,
   DUAL_VIEW_EXTRA_HEIGHT,
 } from "$lib/constants/layout";
+import { rackWidthPx } from "$lib/three/rack-dimensions";
 import { toHumanUnits } from "$lib/utils/position";
 import {
   safeGetItem,
@@ -732,8 +732,11 @@ function zoomToDevice(
     RAIL_WIDTH +
     deviceYInRack;
 
-  // Device X position: centered between two rack views in dual-view mode
-  const dualViewWidth = BASE_RACK_WIDTH * 2 + DUAL_VIEW_GAP;
+  // Device X position: centered between two rack views in dual-view mode.
+  // Uses the rack's real 2D width (HD cabinets are much wider than the 19"
+  // BASE_RACK_WIDTH this used to hard-code); for legacy racks rackWidthPx()
+  // still returns BASE_RACK_WIDTH, so their framing is unchanged.
+  const dualViewWidth = rackWidthPx(rack) * 2 + DUAL_VIEW_GAP;
   const deviceAbsX = RACK_ROW_PADDING + dualViewWidth / 2;
 
   // Get viewport dimensions

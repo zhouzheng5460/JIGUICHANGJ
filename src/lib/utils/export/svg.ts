@@ -22,15 +22,32 @@ import {
 } from "../text-sizing";
 import {
   U_HEIGHT_PX,
-  BASE_RACK_WIDTH,
   RAIL_WIDTH,
   RACK_PADDING_HIDDEN,
 } from "$lib/constants/layout";
 import { toHumanUnits } from "$lib/utils/position";
+import { rackWidthPx, rackWidthMm } from "$lib/three/rack-dimensions";
+import {
+  HD_BAY_HEADER_RATIO,
+  HD_BAY_NUMBER_BAND_RATIO,
+  HD_INTERIOR_INSET_MM,
+  hdCardWidthPx,
+} from "$lib/utils/hd-card";
+import {
+  layoutRailItems,
+  makeRailSpec,
+  railDeviceSpec,
+  railXStartOf,
+  type RailDeviceSpec,
+} from "$lib/utils/hd-rail";
+import {
+  BEAM_HEIGHT_U,
+  computeBeamRanges,
+  isBeamUnitFromFrames,
+} from "$lib/utils/hd-frame";
 
 // Aliases for export context (export uses hidden padding since view labels show rack name)
 const U_HEIGHT = U_HEIGHT_PX;
-const RACK_WIDTH = BASE_RACK_WIDTH;
 const RACK_PADDING = RACK_PADDING_HIDDEN;
 const RACK_GAP = 40;
 const LEGEND_PADDING = 20;
@@ -67,6 +84,168 @@ const DARK_TEXT = "#ffffff";
 const LIGHT_TEXT = "#1a1a1a";
 const DARK_GRID = "#505050";
 const LIGHT_GRID = "#a0a0a0";
+
+// HD 板卡坞 / 导轨架配色（与 RackDevice.svelte 的 class 样式保持一致；
+// 导出不能用 CSS 变量，必须写死具体色值）
+const HD_RAIL_PLATE = "#2456a8";
+const HD_RAIL_PLATE_STROKE = "#16386e";
+const HD_RAIL_LABEL_BAND = "rgba(10, 20, 45, 0.55)";
+const HD_RAIL_LABEL_TEXT = "#e8eaee";
+const HD_RAIL_DIN = "#b8bec9";
+const HD_RAIL_DIN_STROKE = "#7d8492";
+const HD_RAIL_DIN_SLOT = "#8d94a3";
+const HD_RAIL_OVERFLOW = "#ff5555";
+const HD_BAY_TITLE = "#ffffff";
+const HD_BAY_WELL_FRAME = "rgba(10, 6, 24, 0.35)";
+const HD_BAY_WELL_STROKE = "rgba(160, 120, 230, 0.45)";
+const HD_BAY_WELL_CELL = "rgba(8, 5, 20, 0.55)";
+const HD_BAY_CELL_STROKE = "rgba(150, 110, 220, 0.42)";
+const HD_BAY_SLOT_NUMBER = "#d9c6f5";
+const HD_BEAM_FILL = "rgba(120, 130, 145, 0.35)";
+const HD_BEAM_STROKE = "rgba(60, 70, 85, 0.6)";
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+/** 2D 机柜宽度（像素）——与画布 / 3D 同源，旧机柜仍是 220px。 */
+function rackWidthOf(rack: Rack): number {
+  return rackWidthPx(rack);
+}
+
+function svgEl<K extends keyof SVGElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string | number>,
+): SVGElementTagNameMap[K] {
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  return el;
+}
+
+/** 容器槽位几何（镜像 RackDevice.svelte 的 slotGeometry）。 */
+function containerSlotGeometry(
+  device: DeviceType,
+  deviceWidth: number,
+  deviceHeight: number,
+): Map<string, { x: number; width: number; y: number; height: number }> {
+  const geometry = new Map<
+    string,
+    { x: number; width: number; y: number; height: number }
+  >();
+  const slots = device.slots ?? [];
+  if (slots.length === 0) return geometry;
+
+  const bayCount = slots.filter((s) => s.mountKind === "bay").length;
+  const colW = bayCount > 0 ? deviceWidth / bayCount : deviceWidth;
+  let cumulativeX = 0;
+
+  for (const slot of slots) {
+    if (slot.mountKind === "bay") {
+      geometry.set(slot.id, {
+        x: (slot.position?.col ?? 0) * colW,
+        width: colW,
+        y: 0,
+        height: deviceHeight,
+      });
+      continue;
+    }
+    const width = deviceWidth * (slot.width_fraction ?? 1.0);
+    geometry.set(slot.id, { x: cumulativeX, width, y: 0, height: deviceHeight });
+    cumulativeX += width;
+  }
+  return geometry;
+}
+
+/** 板卡坞版式（镜像 RackDevice.svelte 的 bayLayout）。 */
+function bayLayoutOf(deviceWidth: number, deviceHeight: number) {
+  const pad = Math.min(4, deviceWidth * 0.012);
+  const headerH = Math.min(16, Math.max(10, deviceHeight * HD_BAY_HEADER_RATIO));
+  const cellTop = headerH + 1;
+  const cellBottom = deviceHeight - pad - 1;
+  const cellH = Math.max(8, cellBottom - cellTop);
+  const numBand = Math.min(16, Math.max(8, cellH * HD_BAY_NUMBER_BAND_RATIO));
+  const cardTop = cellTop + numBand;
+  const cardH = Math.max(6, cellBottom - cardTop - 1);
+  return { pad, headerH, cellTop, cellH, numBand, cardTop, cardH };
+}
+
+/** 导轨排布（镜像 RackDevice.svelte 的 railLayout）。 */
+function railLayoutOf(
+  children: Rack["devices"],
+  deviceLibrary: DeviceType[],
+  deviceWidth: number,
+  rackWidthMmValue: number,
+) {
+  const interiorMM =
+    rackWidthMmValue > 0
+      ? Math.max(0, rackWidthMmValue - HD_INTERIOR_INSET_MM)
+      : 0;
+  const mmToPx = interiorMM > 0 ? deviceWidth / interiorMM : 0;
+  if (mmToPx <= 0) return null;
+  const items = children
+    .map((placed) => {
+      const spec = railDeviceSpec(
+        deviceLibrary.find((d) => d.slug === placed.device_type),
+      );
+      return spec
+        ? { id: placed.id, spec, xStartMM: railXStartOf(placed) }
+        : null;
+    })
+    .filter(
+      (item): item is { id: string; spec: RailDeviceSpec; xStartMM: number | undefined } =>
+        !!item,
+    );
+  const layout = layoutRailItems(items, makeRailSpec(interiorMM));
+  return { ...layout, mmToPx };
+}
+
+/** 深底浅字 / 浅底深字（镜像 RackDevice.svelte 的 textOnColour）。 */
+function textOnColour(background: string | undefined | null): string {
+  const fallback = "#ffffff";
+  if (!background || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(background.trim())) {
+    return fallback;
+  }
+  let hex = background.trim().slice(1);
+  if (hex.length === 3) hex = hex.split("").map((c) => c + c).join("");
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const luminance =
+    0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+  return luminance > 0.45 ? "#1a1d24" : "#f5f7fa";
+}
+
+/** 逐字竖排标签（板卡 / 窄导轨器件用）。 */
+function appendVerticalLabel(
+  parent: SVGElement,
+  text: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  fill: string,
+): void {
+  const glyphs = Array.from(text).filter((ch) => ch !== " ");
+  if (glyphs.length === 0) return;
+  const lineH = Math.max(3.2, Math.min(9, (height - 4) / glyphs.length));
+  const font = Math.max(3, Math.min(lineH * 0.9, width * 0.7, 9));
+  const el = svgEl("text", {
+    x,
+    y: Math.max(font, y + (height - lineH * (glyphs.length - 1)) / 2),
+    "text-anchor": "middle",
+    "font-size": font,
+    "font-family": "system-ui, sans-serif",
+    fill,
+  });
+  glyphs.forEach((glyph, i) => {
+    const tspan = svgEl("tspan", { x, dy: i === 0 ? 0 : lineH });
+    tspan.textContent = glyph;
+    el.appendChild(tspan);
+  });
+  parent.appendChild(el);
+}
 
 /**
  * Filter devices by face for export.
@@ -470,9 +649,11 @@ export function generateExportSVG(
     if (i > 0) totalRackWidth += RACK_GAP;
 
     if (item.type === "bayed") {
-      // Bayed group: all bays side-by-side
+      // Bayed group: all bays side-by-side. Every bay is drawn at the group's
+      // shared width (first rack), mirroring BayedRackView on the canvas.
       const numBays = item.racks.length;
-      const groupWidth = numBays * RACK_WIDTH;
+      const bayWidth = rackWidthOf(item.racks[0]!);
+      const groupWidth = numBays * bayWidth;
       totalRackWidth += groupWidth;
 
       // Bayed groups always show front and rear in stacked layout
@@ -496,15 +677,16 @@ export function generateExportSVG(
     } else {
       // Standalone rack
       const rack = item.rack;
+      const rackWidth = rackWidthOf(rack);
       const shouldShowRear = rack.show_rear !== false;
       const effectiveDualView = isDualView && shouldShowRear;
 
       if (effectiveDualView) {
         // Dual view: front and rear side-by-side
-        totalRackWidth += RACK_WIDTH * 2 + RACK_GAP;
+        totalRackWidth += rackWidth * 2 + RACK_GAP;
       } else {
         // Single view
-        totalRackWidth += RACK_WIDTH;
+        totalRackWidth += rackWidth;
       }
     }
   }
@@ -617,6 +799,7 @@ export function generateExportSVG(
     faceFilter: "front" | "rear" | undefined,
     viewLabel?: string,
     suppressName = false,
+    rackWidthOverride?: number,
   ): SVGGElement {
     const rackGroup = document.createElementNS(
       "http://www.w3.org/2000/svg",
@@ -624,6 +807,9 @@ export function generateExportSVG(
     );
     rackGroup.setAttribute("transform", `translate(${xOffset}, ${yOffset})`);
 
+    // Per-rack 2D width: HD cabinets are drawn to their physical aspect ratio,
+    // legacy racks stay on the 19" reference scale (see rackWidthPx).
+    const rackWidth = rackWidthOverride ?? rackWidthOf(rack);
     const rackHeight = rack.height * U_HEIGHT;
 
     // Rack interior
@@ -633,7 +819,7 @@ export function generateExportSVG(
     );
     interior.setAttribute("x", String(RAIL_WIDTH));
     interior.setAttribute("y", String(RACK_PADDING + RAIL_WIDTH));
-    interior.setAttribute("width", String(RACK_WIDTH - RAIL_WIDTH * 2));
+    interior.setAttribute("width", String(rackWidth - RAIL_WIDTH * 2));
     interior.setAttribute("height", String(rackHeight));
     interior.setAttribute("fill", rackInterior);
     rackGroup.appendChild(interior);
@@ -645,7 +831,7 @@ export function generateExportSVG(
     );
     topBar.setAttribute("x", "0");
     topBar.setAttribute("y", String(RACK_PADDING));
-    topBar.setAttribute("width", String(RACK_WIDTH));
+    topBar.setAttribute("width", String(rackWidth));
     topBar.setAttribute("height", String(RAIL_WIDTH));
     topBar.setAttribute("fill", rackRail);
     rackGroup.appendChild(topBar);
@@ -657,7 +843,7 @@ export function generateExportSVG(
     );
     bottomBar.setAttribute("x", "0");
     bottomBar.setAttribute("y", String(RACK_PADDING + RAIL_WIDTH + rackHeight));
-    bottomBar.setAttribute("width", String(RACK_WIDTH));
+    bottomBar.setAttribute("width", String(rackWidth));
     bottomBar.setAttribute("height", String(RAIL_WIDTH));
     bottomBar.setAttribute("fill", rackRail);
     rackGroup.appendChild(bottomBar);
@@ -679,7 +865,7 @@ export function generateExportSVG(
       "http://www.w3.org/2000/svg",
       "rect",
     );
-    rightRail.setAttribute("x", String(RACK_WIDTH - RAIL_WIDTH));
+    rightRail.setAttribute("x", String(rackWidth - RAIL_WIDTH));
     rightRail.setAttribute("y", String(RACK_PADDING + RAIL_WIDTH));
     rightRail.setAttribute("width", String(RAIL_WIDTH));
     rightRail.setAttribute("height", String(rackHeight));
@@ -695,7 +881,7 @@ export function generateExportSVG(
       const y = i * U_HEIGHT + RACK_PADDING + RAIL_WIDTH;
       line.setAttribute("x1", String(RAIL_WIDTH));
       line.setAttribute("y1", String(y));
-      line.setAttribute("x2", String(RACK_WIDTH - RAIL_WIDTH));
+      line.setAttribute("x2", String(rackWidth - RAIL_WIDTH));
       line.setAttribute("y2", String(y));
       line.setAttribute("stroke", gridColor);
       line.setAttribute("stroke-width", "1");
@@ -705,7 +891,7 @@ export function generateExportSVG(
     // Mounting holes on both rails (3 per U) - matches Rack.svelte exactly
     const holeColor = isDark ? "#505050" : "#a0a0a0";
     const leftHoleX = RAIL_WIDTH - 4;
-    const rightHoleX = RACK_WIDTH - RAIL_WIDTH + 1;
+    const rightHoleX = rackWidth - RAIL_WIDTH + 1;
 
     for (let i = 0; i < rack.height; i++) {
       const baseY = i * U_HEIGHT + RACK_PADDING + RAIL_WIDTH + 4;
@@ -804,7 +990,7 @@ export function generateExportSVG(
           const slotY =
             (rack.height - slot.top) * U_HEIGHT + RACK_PADDING + RAIL_WIDTH;
           const slotHeight = (slot.top - slot.bottom + 1) * U_HEIGHT;
-          const slotWidth = RACK_WIDTH - 2 * RAIL_WIDTH;
+          const slotWidth = rackWidth - 2 * RAIL_WIDTH;
 
           // Background wash
           const bgRect = document.createElementNS(
@@ -835,12 +1021,63 @@ export function generateExportSVG(
       }
     }
 
+    // HD 机柜：两个相邻布局框架之间画 2U 高的 U 形横梁（镜像 RackFrame.svelte）
+    if (rack.form_factor === "hd") {
+      const beamRanges = computeBeamRanges(
+        rack.devices
+          .filter((pd) => pd.device_type.startsWith("hd-frame-"))
+          .map((pd) => ({
+            bottomU: pd.position / 6 + 1,
+            heightU:
+              deviceLibrary.find((d) => d.slug === pd.device_type)?.u_height ?? 6,
+          })),
+      );
+      if (beamRanges.length > 0) {
+        const beamGroup = svgEl("g", {
+          transform: `translate(0, ${RACK_PADDING + RAIL_WIDTH})`,
+        });
+        for (let i = 0; i < rack.height; i += 1) {
+          const uPosition = rack.height - i;
+          if (!isBeamUnitFromFrames(uPosition, beamRanges)) continue;
+          beamGroup.appendChild(
+            svgEl("rect", {
+              x: RAIL_WIDTH,
+              y: i * U_HEIGHT,
+              width: rackWidth - RAIL_WIDTH * 2,
+              height: U_HEIGHT * BEAM_HEIGHT_U,
+              rx: 2,
+              fill: HD_BEAM_FILL,
+              stroke: HD_BEAM_STROKE,
+              "stroke-width": 1,
+            }),
+          );
+        }
+        rackGroup.appendChild(beamGroup);
+      }
+    }
+
+    // Container children live INSIDE their parent (bay columns / DIN rail), so
+    // they must never be drawn as rack-level devices — mirrors Rack.svelte,
+    // which filters `placedDevice.container_id` out of visibleDevices.
+    const containerChildren = new Map<string, Rack["devices"]>();
+    for (const placed of rack.devices) {
+      if (!placed.container_id) continue;
+      const childType = deviceLibrary.find((d) => d.slug === placed.device_type);
+      const childFace = effectiveFace(placed, childType);
+      if (faceFilter && childFace !== "both" && childFace !== faceFilter) {
+        continue;
+      }
+      const list = containerChildren.get(placed.container_id) ?? [];
+      list.push(placed);
+      containerChildren.set(placed.container_id, list);
+    }
+
     // Filter and render devices
     const filteredDevices = filterDevicesByFace(
       rack.devices,
       faceFilter,
       deviceLibrary,
-    );
+    ).filter((placed) => !placed.container_id);
     for (const placedDevice of filteredDevices) {
       const device = deviceLibrary.find(
         (d) => d.slug === placedDevice.device_type,
@@ -862,9 +1099,18 @@ export function generateExportSVG(
       // Carrier-first: rail-mounted devices are whole-U full-width. Sub-U /
       // half-width gear mounts inside a carrier rather than splitting a rail
       // slot, so a rack-level device always spans the full interior width.
-      const fullInteriorWidth = RACK_WIDTH - RAIL_WIDTH * 2;
+      const fullInteriorWidth = rackWidth - RAIL_WIDTH * 2;
       const deviceX = RAIL_WIDTH + 2;
       const deviceWidth = fullInteriorWidth - 4;
+
+      // HD 容器：板卡坞（bay）/ 导轨架（rail）。它们的标题画在标题带里，
+      // 子设备画在容器内部（列 / DIN 轨道），不占机柜级槽位。
+      const deviceSlots = device.slots ?? [];
+      const isContainer = deviceSlots.length > 0;
+      const isBayContainer =
+        isContainer && deviceSlots.some((s) => s.mountKind === "bay");
+      const isRailContainer =
+        isContainer && deviceSlots.some((s) => s.mountKind === "rail");
 
       // Always render device rect as background
       const deviceRect = document.createElementNS(
@@ -936,8 +1182,10 @@ export function generateExportSVG(
         rackGroup.appendChild(clipPath);
         imageEl.setAttribute("clip-path", `url(#${clipId})`);
       } else {
-        // Category icon (only for devices tall enough and with a category)
-        if (deviceHeight >= 20 && device.category) {
+        // Category icon (only for devices tall enough and with a category).
+        // Bay frames draw their title in the header band instead, so they get
+        // no centred icon either (mirrors RackDevice.svelte's `!isBayContainer`).
+        if (deviceHeight >= 20 && device.category && !isBayContainer) {
           const iconSize = 12;
           const iconX = deviceX + 4;
           const iconY = deviceY + (deviceHeight - iconSize) / 2 + 1;
@@ -968,7 +1216,8 @@ export function generateExportSVG(
       }
 
       // Device name (always shown unless image mode without labels)
-      // In image mode, name is still shown as overlay for accessibility
+      // In image mode, name is still shown as overlay for accessibility.
+      // Bay frames put their title in the header band instead (mirrors 2D).
       const labelText = placedDevice.name || deviceDisplayName;
 
       // Calculate available width for text (using shared constants from text-sizing.ts)
@@ -985,25 +1234,294 @@ export function generateExportSVG(
         availableWidth: textAvailableWidth,
       });
 
-      const deviceNameEl = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "text",
-      );
-      deviceNameEl.setAttribute("x", String(deviceX + deviceWidth / 2));
-      deviceNameEl.setAttribute("y", String(deviceY + deviceHeight / 2 + 1));
-      deviceNameEl.setAttribute("fill", "#ffffff");
-      deviceNameEl.setAttribute("font-size", String(fittedLabel.fontSize));
-      deviceNameEl.setAttribute("text-anchor", "middle");
-      deviceNameEl.setAttribute("dominant-baseline", "middle");
-      deviceNameEl.setAttribute("font-family", "system-ui, sans-serif");
-      if (showImage) {
-        // Thin stroke outline for text visibility over images
-        deviceNameEl.setAttribute("stroke", "rgba(0,0,0,0.7)");
-        deviceNameEl.setAttribute("stroke-width", "1.5");
-        deviceNameEl.setAttribute("stroke-linejoin", "round");
+      if (!isBayContainer) {
+        const deviceNameEl = document.createElementNS(
+          "http://www.w3.org/2000/svg",
+          "text",
+        );
+        deviceNameEl.setAttribute("x", String(deviceX + deviceWidth / 2));
+        deviceNameEl.setAttribute("y", String(deviceY + deviceHeight / 2 + 1));
+        deviceNameEl.setAttribute("fill", "#ffffff");
+        deviceNameEl.setAttribute("font-size", String(fittedLabel.fontSize));
+        deviceNameEl.setAttribute("text-anchor", "middle");
+        deviceNameEl.setAttribute("dominant-baseline", "middle");
+        deviceNameEl.setAttribute("font-family", "system-ui, sans-serif");
+        if (showImage) {
+          // Thin stroke outline for text visibility over images
+          deviceNameEl.setAttribute("stroke", "rgba(0,0,0,0.7)");
+          deviceNameEl.setAttribute("stroke-width", "1.5");
+          deviceNameEl.setAttribute("stroke-linejoin", "round");
+        }
+        deviceNameEl.textContent = fittedLabel.text;
+        rackGroup.appendChild(deviceNameEl);
       }
-      deviceNameEl.textContent = fittedLabel.text;
-      rackGroup.appendChild(deviceNameEl);
+
+      // ---- HD 容器：板卡坞 / 导轨架 + 它们的子设备 ----
+      if (isContainer) {
+        const boxX = deviceX;
+        const boxY = deviceY + 1;
+        const boxW = deviceWidth;
+        const boxH = deviceHeight;
+        const children = containerChildren.get(placedDevice.id) ?? [];
+        const rackMm = rackWidthMm(rack);
+        const pxPerMm = rackMm > 0 ? rackWidth / rackMm : 0;
+        const bay = isBayContainer ? bayLayoutOf(boxW, boxH) : null;
+        const rail = isRailContainer
+          ? railLayoutOf(children, deviceLibrary, boxW, rackMm)
+          : null;
+        const slotGeo = containerSlotGeometry(device, boxW, boxH);
+
+        const containerGroup = svgEl("g", {
+          transform: `translate(${boxX}, ${boxY})`,
+        });
+
+        // 板卡坞：标题带 + 下沉卡槽井 + 每列槽位编号
+        if (bay) {
+          const title = svgEl("text", {
+            x: boxW / 2,
+            y: bay.headerH / 2,
+            "text-anchor": "middle",
+            "dominant-baseline": "middle",
+            "font-size": 10,
+            "font-weight": 600,
+            "font-family": "system-ui, sans-serif",
+            fill: HD_BAY_TITLE,
+          });
+          title.textContent = placedDevice.name || deviceDisplayName;
+          containerGroup.appendChild(title);
+
+          containerGroup.appendChild(
+            svgEl("rect", {
+              x: bay.pad,
+              y: bay.cellTop,
+              width: boxW - bay.pad * 2,
+              height: bay.cellH,
+              rx: 3,
+              fill: HD_BAY_WELL_FRAME,
+              stroke: HD_BAY_WELL_STROKE,
+              "stroke-width": 1,
+            }),
+          );
+
+          deviceSlots.forEach((slot, si) => {
+            const geo = slotGeo.get(slot.id);
+            if (!geo) return;
+            containerGroup.appendChild(
+              svgEl("rect", {
+                x: geo.x + 0.5,
+                y: bay.cellTop,
+                width: Math.max(1, geo.width - 1),
+                height: bay.cellH,
+                rx: 2,
+                fill: HD_BAY_WELL_CELL,
+                stroke: HD_BAY_CELL_STROKE,
+                "stroke-width": 0.8,
+              }),
+            );
+            const num = svgEl("text", {
+              x: geo.x + geo.width / 2,
+              y: bay.cellTop + bay.numBand * 0.68,
+              "text-anchor": "middle",
+              "font-size": Math.min(10, bay.numBand * 0.7),
+              "font-weight": 700,
+              "font-family": "system-ui, sans-serif",
+              fill: HD_BAY_SLOT_NUMBER,
+            });
+            num.textContent = String(si + 1).padStart(2, "0");
+            containerGroup.appendChild(num);
+          });
+        }
+
+        // 导轨架：蓝色安装板 + 标题带 + DIN 轨道
+        if (rail) {
+          const railH = Math.max(3, 35 * rail.mmToPx);
+          const marginPx = rail.spec.marginEndMM * rail.mmToPx;
+          const labelH = Math.max(8, Math.min(15, boxH * 0.16));
+          containerGroup.appendChild(
+            svgEl("rect", {
+              x: 1,
+              y: 1,
+              width: boxW - 2,
+              height: boxH - 2,
+              rx: 2,
+              fill: HD_RAIL_PLATE,
+              stroke: HD_RAIL_PLATE_STROKE,
+              "stroke-width": 1,
+            }),
+          );
+          containerGroup.appendChild(
+            svgEl("rect", {
+              x: 1,
+              y: 1,
+              width: boxW - 2,
+              height: labelH,
+              rx: 2,
+              fill: HD_RAIL_LABEL_BAND,
+              stroke: "rgba(160, 190, 240, 0.35)",
+              "stroke-width": 0.5,
+            }),
+          );
+          const railTitle = svgEl("text", {
+            x: boxW / 2,
+            y: 1 + labelH * 0.72,
+            "text-anchor": "middle",
+            "font-size": Math.max(7, Math.min(11, labelH * 0.72)),
+            "font-weight": 600,
+            "font-family": "system-ui, sans-serif",
+            fill: HD_RAIL_LABEL_TEXT,
+          });
+          railTitle.textContent = placedDevice.name || deviceDisplayName;
+          containerGroup.appendChild(railTitle);
+          containerGroup.appendChild(
+            svgEl("rect", {
+              x: marginPx,
+              y: boxH / 2 - railH / 2,
+              width: Math.max(2, boxW - marginPx * 2),
+              height: railH,
+              rx: 1,
+              fill: HD_RAIL_DIN,
+              stroke: HD_RAIL_DIN_STROKE,
+              "stroke-width": 0.5,
+            }),
+          );
+          containerGroup.appendChild(
+            svgEl("rect", {
+              x: marginPx,
+              y: boxH / 2 - railH * 0.18,
+              width: Math.max(2, boxW - marginPx * 2),
+              height: railH * 0.36,
+              fill: HD_RAIL_DIN_SLOT,
+            }),
+          );
+          if (rail.overflow) {
+            const over = svgEl("text", {
+              x: boxW / 2,
+              y: labelH + 8,
+              "text-anchor": "middle",
+              "font-size": 9,
+              "font-weight": 600,
+              "font-family": "system-ui, sans-serif",
+              fill: HD_RAIL_OVERFLOW,
+            });
+            over.textContent = `超出导轨 ${Math.round(rail.overflowMM)}mm`;
+            containerGroup.appendChild(over);
+          }
+        }
+
+        // 子设备
+        for (const child of children) {
+          const childType = deviceLibrary.find(
+            (d) => d.slug === child.device_type,
+          );
+          if (!childType) continue;
+          const railItem = rail?.items.find((i) => i.id === child.id);
+          const geo = child.slot_id ? slotGeo.get(child.slot_id) : undefined;
+          if (!railItem && !geo) continue;
+
+          const isBayCard =
+            child.device_type.startsWith("hd-card-") && isBayContainer;
+          const childHeight = railItem
+            ? railItem.spec.hMM * (rail?.mmToPx ?? 0)
+            : isBayCard && bay
+              ? bay.cardH
+              : childType.u_height * U_HEIGHT;
+          const childY = railItem
+            ? (boxH - childHeight) / 2
+            : isBayCard && bay
+              ? bay.cardTop
+              : boxH - (toHumanUnits(child.position) + childType.u_height) * U_HEIGHT;
+          const childWidth = railItem
+            ? railItem.spec.wMM * (rail?.mmToPx ?? 0)
+            : (geo?.width ?? 0);
+          const childX = railItem
+            ? railItem.xStartMM * (rail?.mmToPx ?? 0)
+            : (geo?.x ?? 0);
+
+          const cardW = isBayCard
+            ? hdCardWidthPx(childWidth, pxPerMm)
+            : childWidth - 4;
+          const cardX = isBayCard ? (childWidth - cardW) / 2 : 2;
+          const rectX = railItem ? 0 : cardX;
+          const rectW = railItem ? childWidth : cardW;
+          const rectY = railItem || isBayCard ? 0 : 1;
+          const rectH = railItem || isBayCard ? childHeight : childHeight - 2;
+          const childColour =
+            child.colour_override ?? childType.colour ?? "#666666";
+          const childName = child.name ?? childType.model ?? childType.slug;
+
+          const childGroup = svgEl("g", {
+            transform: `translate(${childX}, ${childY})`,
+          });
+          childGroup.appendChild(
+            svgEl("rect", {
+              x: rectX,
+              y: rectY,
+              width: rectW,
+              height: rectH,
+              rx: 2,
+              ry: 2,
+              fill: childColour,
+              stroke: isBayCard ? "rgba(8, 10, 18, 0.45)" : "#555555",
+              "stroke-width": isBayCard ? 0.6 : 0.5,
+            }),
+          );
+
+          const labelFill = textOnColour(childColour);
+          if (isBayCard) {
+            appendVerticalLabel(
+              childGroup,
+              childName,
+              cardX + cardW / 2,
+              0,
+              cardW,
+              childHeight,
+              labelFill,
+            );
+          } else if (railItem) {
+            const glyphs = Array.from(childName).filter((ch) => ch !== " ");
+            if (rectW >= 30 && glyphs.length <= 4) {
+              const t = svgEl("text", {
+                x: rectW / 2,
+                y: rectH / 2,
+                "text-anchor": "middle",
+                "dominant-baseline": "middle",
+                "font-size": Math.min(11, rectW * 0.28, rectH * 0.4),
+                "font-family": "system-ui, sans-serif",
+                fill: labelFill,
+              });
+              t.textContent = glyphs.join("");
+              childGroup.appendChild(t);
+            } else {
+              appendVerticalLabel(
+                childGroup,
+                childName,
+                rectW / 2,
+                0,
+                rectW,
+                rectH,
+                labelFill,
+              );
+            }
+          } else {
+            const t = svgEl("text", {
+              x: childWidth / 2,
+              y: childHeight / 2,
+              "text-anchor": "middle",
+              "dominant-baseline": "middle",
+              "font-size": Math.min(11, childHeight * 0.6),
+              "font-family": "system-ui, sans-serif",
+              fill: labelFill,
+            });
+            t.textContent =
+              childName.length > 12 ? `${childName.slice(0, 10)}…` : childName;
+            childGroup.appendChild(t);
+          }
+
+          containerGroup.appendChild(childGroup);
+        }
+
+        rackGroup.appendChild(containerGroup);
+      }
     }
 
     // View label (FRONT/REAR) for dual-view export
@@ -1012,7 +1530,7 @@ export function generateExportSVG(
         "http://www.w3.org/2000/svg",
         "text",
       );
-      viewLabelText.setAttribute("x", String(RACK_WIDTH / 2));
+      viewLabelText.setAttribute("x", String(rackWidth / 2));
       viewLabelText.setAttribute("y", "-8");
       viewLabelText.setAttribute("fill", textColor);
       viewLabelText.setAttribute("font-size", "11");
@@ -1033,7 +1551,7 @@ export function generateExportSVG(
         "text",
       );
       nameText.setAttribute("class", "rack-name");
-      nameText.setAttribute("x", String(RACK_WIDTH / 2));
+      nameText.setAttribute("x", String(rackWidth / 2));
       // Position above the rack (negative Y relative to rackGroup)
       nameText.setAttribute("y", String(-5));
       nameText.setAttribute("fill", textColor);
@@ -1063,7 +1581,9 @@ export function generateExportSVG(
     bayedGroup.setAttribute("transform", `translate(${xOffset}, ${yOffset})`);
 
     const numBays = groupRacks.length;
-    const groupWidth = numBays * RACK_WIDTH;
+    // All bays in a group share one width (first rack), mirroring BayedRackView.
+    const bayWidth = rackWidthOf(groupRacks[0]!);
+    const groupWidth = numBays * bayWidth;
     const groupMaxHeight = Math.max(...groupRacks.map((r) => r.height), 0);
     const singleRowHeight =
       groupMaxHeight * U_HEIGHT +
@@ -1119,7 +1639,7 @@ export function generateExportSVG(
       bayLabel.setAttribute("class", "bay-label");
       bayLabel.setAttribute(
         "x",
-        String(bayIndex * RACK_WIDTH + RACK_WIDTH / 2),
+        String(bayIndex * bayWidth + bayWidth / 2),
       );
       bayLabel.setAttribute("y", String(currentY + 10));
       bayLabel.setAttribute("fill", textColor);
@@ -1134,7 +1654,7 @@ export function generateExportSVG(
 
     // Front row: render each bay's front view
     groupRacks.forEach((rack, bayIndex) => {
-      const bayX = bayIndex * RACK_WIDTH;
+      const bayX = bayIndex * bayWidth;
       const bayY = currentY + (groupMaxHeight - rack.height) * U_HEIGHT;
       const frontView = renderRackView(
         rack,
@@ -1143,6 +1663,7 @@ export function generateExportSVG(
         "front",
         undefined,
         true,
+        bayWidth,
       );
       bayedGroup.appendChild(frontView);
     });
@@ -1177,7 +1698,7 @@ export function generateExportSVG(
       bayLabel.setAttribute("class", "bay-label");
       bayLabel.setAttribute(
         "x",
-        String(reversedIndex * RACK_WIDTH + RACK_WIDTH / 2),
+        String(reversedIndex * bayWidth + bayWidth / 2),
       );
       bayLabel.setAttribute("y", String(currentY + 10));
       bayLabel.setAttribute("fill", textColor);
@@ -1192,7 +1713,7 @@ export function generateExportSVG(
 
     // Rear row: render each bay's rear view (mirrored order)
     reversedRacks.forEach((rack, reversedIndex) => {
-      const bayX = reversedIndex * RACK_WIDTH;
+      const bayX = reversedIndex * bayWidth;
       const bayY = currentY + (groupMaxHeight - rack.height) * U_HEIGHT;
       const rearView = renderRackView(
         rack,
@@ -1201,6 +1722,7 @@ export function generateExportSVG(
         "rear",
         undefined,
         true,
+        bayWidth,
       );
       bayedGroup.appendChild(rearView);
     });
@@ -1226,6 +1748,7 @@ export function generateExportSVG(
     } else {
       // Standalone rack - use original logic
       const rack = item.rack;
+      const rackWidth = rackWidthOf(rack);
       // Position rack below header space (name/labels)
       const rackY =
         EXPORT_PADDING + headerSpace + (maxRackHeight - rack.height) * U_HEIGHT;
@@ -1236,7 +1759,7 @@ export function generateExportSVG(
 
       if (effectiveDualView) {
         // Dual view: render front and rear side-by-side
-        const dualRackWidth = RACK_WIDTH * 2 + RACK_GAP;
+        const dualRackWidth = rackWidth * 2 + RACK_GAP;
         const baseX = currentX;
 
         // Render rack name centered above both views
@@ -1263,7 +1786,7 @@ export function generateExportSVG(
         svg.appendChild(frontGroup);
 
         // Rear view on the right
-        const rearX = baseX + RACK_WIDTH + RACK_GAP;
+        const rearX = baseX + rackWidth + RACK_GAP;
         const rearGroup = renderRackView(rack, rearX, rackY, "rear", "REAR");
         svg.appendChild(rearGroup);
 
@@ -1289,7 +1812,7 @@ export function generateExportSVG(
         svg.appendChild(rackGroup);
 
         // Advance X position for next item
-        currentX += RACK_WIDTH + RACK_GAP;
+        currentX += rackWidth + RACK_GAP;
       }
     }
   }
@@ -1388,8 +1911,12 @@ export function generateExportSVG(
         itemGroup.appendChild(swatch);
       }
 
-      // Device name with auto-sizing
-      const legendLabelText = `${deviceDisplayName} (${device.u_height}U)`;
+      // Device name with auto-sizing. HD 导轨器件按实际毫米尺寸标注（它们的
+      // u_height 对导轨排布没有意义），其余设备仍按 U 数标注。
+      const railSpec = railDeviceSpec(device);
+      const legendLabelText = railSpec
+        ? `${deviceDisplayName} (${Math.round(railSpec.wMM)}×${Math.round(railSpec.hMM)}mm)`
+        : `${deviceDisplayName} (${device.u_height}U)`;
       const fittedLegendLabel = fitTextToWidth(legendLabelText, {
         maxFontSize: LEGEND_MAX_FONT_SIZE,
         minFontSize: LEGEND_MIN_FONT_SIZE,

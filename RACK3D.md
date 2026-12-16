@@ -2327,3 +2327,92 @@ instance.onSelectDevice = (payload) => {
 - 相机补间（`c.tween`）没结束时投影算出来的屏幕点会落在半路上 → 先等 `c.tween == null`。
 - 投影点仍可能拾取不到（投影与射线口径不一致）→ 探针里加了「扫描画布找一个确实命中的点」兜底。
 - 机柜处于选中态时，3D 视窗里会盖着机柜弹窗 DOM，`document.elementFromPoint` 可能不是画布。
+
+---
+
+## 四十八、第 73 轮
+
+### 任务 1：2D 画布 HD 机柜宽高比对齐 3D
+
+#### 根因
+
+`rackWidthPx()` 用「19 英寸参考」折算宽度：
+
+```ts
+Math.round((BASE_RACK_WIDTH * rackWidthMm(rack)) / REFERENCE_WIDTH_MM)
+```
+
+HD 柜（815×2200mm / 74U）横向 `220×815/482.6 = 372px`，纵向却是 `74×22 = 1628px`。
+横向 px/mm = 0.4565，纵向 px/mm = `22 / (2200/74)` = 0.74 —— **2D 柜被画窄了约 1.62 倍**，
+与 3D 的物理比例 815/2200 = 0.3705 完全对不上。
+
+#### 方案（Option A：只改宽度，不动 `U_HEIGHT_PX`）
+
+`U_HEIGHT_PX` 是 Rack / RackDevice / canvas / AnnotationColumn / BayedRackView /
+dragdrop / export 共用的**纵向**常量，改它会波及所有纵向偏移，风险远高于收益。
+因此只让**同时声明了 `width_mm` 与 `height_mm`** 的机柜按物理宽高比折算宽度：
+
+```ts
+export function rackWidthPx(rack: DimensionedRack): number {
+  const physicalWidth = rack.width_mm;
+  const physicalHeight = rack.height_mm;
+  if (physicalWidth > 0 && physicalHeight > 0 && rack.height > 0) {
+    const rackHeightPx = rack.height * U_HEIGHT_PX;
+    return Math.round((rackHeightPx * physicalWidth) / physicalHeight);
+  }
+  return Math.round((BASE_RACK_WIDTH * rackWidthMm(rack)) / REFERENCE_WIDTH_MM);
+}
+```
+
+HD → `round(74×22×815/2200)` = **603px**；旧机柜（无 `height_mm`）像素口径**完全不变**。
+只声明一个物理尺寸（`width_mm` 或 `height_mm` 之一）时仍走旧口径，避免半吊子数据被误折算。
+
+顺带修 `stores/canvas.svelte.ts` 的 `zoomToDevice()`：`dualViewWidth` 原来硬编码
+`BASE_RACK_WIDTH * 2 + DUAL_VIEW_GAP`，改为 `rackWidthPx(rack) * 2 + DUAL_VIEW_GAP`
+（旧机柜取值相同，行为不变）。
+
+#### 实测（`tools/_probe-rack-aspect.mjs`）
+
+```
+2D：HD 603×1666（比例 0.3704）  旧 19" 柜 220×962
+3D：HD 柜外壳 0.821m × 2.224m（比例 0.3692）
+✅ 旧 19 寸机柜 2D 宽度仍是 220px
+✅ HD 机柜 2D 宽度 = 603px
+✅ HD 2D 宽高比 ≈ 物理宽高比（0.3704 vs 0.3705）
+✅ 横纵 px/mm 各向同性（0.7399 / 0.7400）
+✅ 2D 柜体宽高比 ≈ 3D 柜外壳宽高比（0.3619 vs 0.3692）
+```
+
+导轨器件的宽高都由同一个 `mmToPx` 换算（`wMM*mmToPx` / `hMM*mmToPx`），
+板卡用 `hdCardWidthPx(列宽, pxPerMm)`，宽度变化后依然自洽。
+
+### 任务 2：导出 PNG/SVG 支持板卡坞与导轨架
+
+`src/lib/utils/export/svg.ts` 原来有三处缺口：
+
+1. `const RACK_WIDTH = BASE_RACK_WIDTH;` —— 导出永远按 19" 柜宽画，HD 柜被压窄；
+2. **容器子设备被当成机柜级设备整宽绘制**（`filterDevicesByFace` 没有过滤
+   `container_id`，而 `Rack.svelte` 的 `visibleDevices` 过滤了）；
+3. 没有板卡坞 / 导轨架的任何版式（标题带、槽位编号、DIN 轨道、按毫米排布的器件）。
+
+#### 改动
+
+- 宽度改为逐机柜 `rackWidthPx(rack)`（独立机柜、bayed 组、viewBox、图例/二维码列位全部跟着走）。
+- 机柜级设备过滤掉 `container_id`；子设备按父容器分组后画在容器内部。
+- 新增容器版式（镜像 `RackDevice.svelte`）：
+  - 板卡坞：标题带 + 下沉卡槽井 + 12 列槽位编号 + 固定物理宽度（49mm）的板卡；
+  - 导轨架：蓝色安装板 + 标题带 + DIN 轨道 + 按 `railXStartMM` 毫米坐标排布的器件；
+  - 通用容器：按 `slotGeometry`（列 / `width_fraction`）摆放子设备。
+- HD 机柜补画 2U 横梁（`computeBeamRanges` + `isBeamUnitFromFrames`）。
+- 图例：导轨器件改标实际毫米尺寸（`空开 (36×98mm)`），U 数对导轨排布没有意义。
+
+#### 实测（`tools/_probe-export-hd.mjs`）
+
+```
+导出 SVG：1486×1741，机柜 1 台，设备 16 个（容器子设备 12 个）
+结构统计：{"bayWellCells":24,"railPlates":2,"dinRails":2,"slotNumbers":18}
+控制台无错误
+```
+
+截图 `tools/_export-hd.png`：HD 柜按新宽度绘制，板卡坞有标题带 + 01..12 编号 + 板卡，
+导轨架有蓝色安装板 + DIN 轨道 + 空开，图例列出 `空开 (36×98mm)`。

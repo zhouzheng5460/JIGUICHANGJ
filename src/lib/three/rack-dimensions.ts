@@ -13,7 +13,7 @@
  * This module is part of our own code (not upstream Rackula).
  */
 
-import { BASE_RACK_WIDTH } from "$lib/constants/layout";
+import { BASE_RACK_WIDTH, U_HEIGHT_PX } from "$lib/constants/layout";
 
 /** EIA-310 standard rack unit = 44.45 mm (used when no custom height is set). */
 export const STANDARD_UNIT_MM = 44.45;
@@ -79,10 +79,40 @@ export function rackUnitMeters(rack: DimensionedRack): number {
 }
 
 /**
- * 2D canvas width in pixels, scaled from the 19" reference.
- * Replaces `Math.round((BASE_RACK_WIDTH * rack.width) / 19)`.
+ * 2D canvas width in pixels.
+ *
+ * Two regimes, deliberately:
+ *
+ * 1. **Legacy racks** (no explicit `height_mm`) keep the historical
+ *    "19-inch reference" scaling — `BASE_RACK_WIDTH` was calibrated against a
+ *    482.6 mm rack whose U stack is `height * U_HEIGHT_PX` tall. Their pixel
+ *    footprint MUST NOT change, so every existing layout, test and export
+ *    stays byte-identical.
+ * 2. **Physically-sized racks** (BOTH `width_mm` and `height_mm` present —
+ *    in practice the HD cabinet, 815 x 2200 mm) are drawn to their **real
+ *    aspect ratio**, matching the 3D scene. The 2D U stack is always
+ *    `height * U_HEIGHT_PX` tall, so the width that makes the frame match the
+ *    3D cabinet is `rackHeightPx * widthMm / heightMm`. Before this, HD racks
+ *    inherited the 19" horizontal scale (0.4565 px/mm) while their vertical
+ *    scale is 22 / 29.73 = 0.74 px/mm — i.e. they were drawn ~1.62x too narrow.
+ *
+ * `U_HEIGHT_PX` itself is intentionally left alone: it is a shared constant
+ * used for vertical offsets across Rack / RackDevice / canvas / annotations /
+ * drag-drop / export, so changing it would ripple far beyond this fix.
  */
 export function rackWidthPx(rack: DimensionedRack): number {
+  const physicalWidth = rack.width_mm;
+  const physicalHeight = rack.height_mm;
+  if (
+    typeof physicalWidth === "number" &&
+    physicalWidth > 0 &&
+    typeof physicalHeight === "number" &&
+    physicalHeight > 0 &&
+    rack.height > 0
+  ) {
+    const rackHeightPx = rack.height * U_HEIGHT_PX;
+    return Math.round((rackHeightPx * physicalWidth) / physicalHeight);
+  }
   return Math.round((BASE_RACK_WIDTH * rackWidthMm(rack)) / REFERENCE_WIDTH_MM);
 }
 
