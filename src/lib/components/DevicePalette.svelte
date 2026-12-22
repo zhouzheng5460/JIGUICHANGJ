@@ -20,7 +20,11 @@
     isDeviceCompatibleWithRackWidth,
     getRackWidthIncompatibilityReason,
     categoryOrder,
+    filterProjectPaletteDevices,
+    groupProjectDevicesByType,
+    PROJECT_DEFAULT_CATEGORY,
     type DeviceAttributeFilters,
+    type ProjectDeviceTypeGroup,
   } from "$lib/utils/deviceFilters";
   import {
     loadGroupingModeFromStorage,
@@ -135,7 +139,7 @@
       case "brand":
         return "generic"; // Generic section expanded by default
       case "category":
-        return "server"; // Server category expanded by default
+        return PROJECT_DEFAULT_CATEGORY; // Project category expanded by default
       case "flat":
         return "all"; // Single "All Devices" section expanded
       default:
@@ -196,6 +200,8 @@
     firstMatch?: DeviceType;
     /** True if section has no matches during search */
     isEmpty?: boolean;
+    /** Category mode: sub-groups by HD device type (cards, rails, containers). */
+    groups?: ProjectDeviceTypeGroup[];
   }
 
   // Get brand packs
@@ -321,10 +327,22 @@
     ];
   });
 
-  // Filter and search generic devices - only show devices compatible with active rack
+  // 当前项目只展示 HD 板卡坞 / 导轨架体系内的设备；starter、品牌包和自定义
+  // 设备都先经过这道口径过滤，再走宽度 / 属性 / 搜索 / 分组。
+  const projectGenericDevices = $derived(
+    filterProjectPaletteDevices(allGenericDevices),
+  );
+  const projectBrandPacks = $derived(
+    brandPacks
+      .map((pack) => ({
+        ...pack,
+        devices: filterProjectPaletteDevices(pack.devices),
+      }))
+      .filter((pack) => pack.devices.length > 0),
+  );
   const allPaletteDevices = $derived([
-    ...allGenericDevices,
-    ...brandPacks.flatMap((pack) => pack.devices),
+    ...projectGenericDevices,
+    ...projectBrandPacks.flatMap((pack) => pack.devices),
   ]);
   const deviceCompatibilityBySlug = $derived.by(() => {
     const compatibility: Record<
@@ -351,7 +369,7 @@
   const visibleGenericDevices = $derived(
     filterDevicesByAttributes(
       filterPaletteDevicesByRackWidth(
-        allGenericDevices,
+        projectGenericDevices,
         activeRackWidth,
         uiStore.compatibleOnly,
       ),
@@ -374,7 +392,7 @@
 
   // Filter and search brand pack devices - only show compatible devices
   const filteredBrandPacks = $derived(
-    brandPacks.map((pack) => ({
+    projectBrandPacks.map((pack) => ({
       ...pack,
       devices: searchDevices(
         filterDevicesByAttributes(
@@ -468,7 +486,8 @@
       }),
   );
 
-  // Sections for category mode
+  // Sections for category mode. 空分类没有 grouped 条目，天然不渲染；
+  // 每个分类内部再按 HD 设备类型分组，空子组由 groupProjectDevicesByType 省略。
   const categoryModeSections = $derived.by<DeviceSection[]>(() => {
     const grouped = groupDevicesByCategory(filteredAllDevices);
 
@@ -484,10 +503,11 @@
           id: cat,
           title: getCategoryDisplayName(cat),
           devices,
-          defaultExpanded: cat === "server",
+          defaultExpanded: cat === PROJECT_DEFAULT_CATEGORY,
           matchCount: isSearchActive ? matchCount : undefined,
           firstMatch: isSearchActive ? firstMatch : undefined,
           isEmpty: isSearchActive ? isEmpty : undefined,
+          groups: groupProjectDevicesByType(devices),
         };
       });
   });
@@ -522,9 +542,7 @@
   const totalDevicesCount = $derived(
     sections.reduce((acc, s) => acc + s.devices.length, 0),
   );
-  const hasDevices = $derived(
-    allGenericDevices.length > 0 || brandPacks.length > 0,
-  );
+  const hasDevices = $derived(allPaletteDevices.length > 0);
   const hasResults = $derived(totalDevicesCount > 0);
 
   // Reactive accordion mode switching based on search state
@@ -775,6 +793,15 @@
                         )}
                       </div>
                     {/if}
+                  {/each}
+                {:else if groupingMode === "category" && section.groups && section.groups.length > 0}
+                  <!-- Category mode: split mixed project categories by HD device
+                       type, e.g. Other -> 板卡 / 导轨器件. Empty groups are omitted. -->
+                  {#each section.groups as group (group.id)}
+                    <div class="category-group">
+                      <h3 class="category-header">{group.title}</h3>
+                      {@render deviceList(group.devices, group.title)}
+                    </div>
                   {/each}
                 {:else}
                   <!-- All other sections show devices in a flat list. In flat

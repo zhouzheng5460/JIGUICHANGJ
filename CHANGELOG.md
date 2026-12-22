@@ -4,6 +4,29 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Calendar Versioning](https://calver.org/).
 
+## [26.12.4] - 2026-12-16
+
+### 机柜 3D 配置器 · 设备库类别优化
+
+本版本收敛第 76 轮改动：设备库只保留当前 HD 板卡坞 / 导轨架方案真正用到的设备，其余设备隐藏；分类内容为空时不再显示；“其他”等混合类别按 HD 设备类型再分组。
+
+### Changed
+
+- 设备库收敛为 HD 体系：只展示 12U 板卡坞、6U 导轨架、可插入板卡坞的板卡，以及可装入导轨架的导轨器件（空开、大/小电源、首尾模块）；其余 starter / 品牌 / 自定义设备全部隐藏
+- 类别模式默认展开从已隐藏的 `server` 改为 `power`；空分类与空子分组直接省略，不再出现内容为 0 的分类
+- “其他”等混合类别按 HD 设备类型再分组：板卡坞 / 导轨架 / 板卡 / 导轨器件
+- `hd-psu` 显示名由「电源」改为「小电源」，与「大电源」对齐
+
+### Added
+
+- `hd-card.ts` 新增 `isBayFrameType()` / `isBayCardDeviceType()`；板卡判据沿用 `hd-card-*` 稳定契约并补 `hdLightCount` 以支持自定义板卡
+- `deviceFilters.ts` 新增 `isProjectPaletteDevice()` / `filterProjectPaletteDevices()` / `groupProjectDevicesByType()`：按“能否被容器接纳”判定项目设备，避免硬编码 slug 列表
+- `device-palette-categories.test.ts` 新增单测，覆盖项目设备口径、空分类隐藏与类型子分组
+
+### Technical
+
+- `RACK3D.md` 补充第 76 轮需求、改动与浏览器实测
+
 ## [26.12.3] - 2026-12-16
 
 ### 机柜 3D 配置器 · 单击空白语义修正

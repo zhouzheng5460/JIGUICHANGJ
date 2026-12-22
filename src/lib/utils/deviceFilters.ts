@@ -7,6 +7,8 @@ import Fuse from "fuse.js";
 import type { IFuseOptions } from "fuse.js";
 import type { DeviceType, DeviceCategory } from "$lib/types";
 import { DeviceCategorySchema } from "$lib/schemas";
+import { isBayCardDeviceType, isBayFrameType } from "$lib/utils/hd-card";
+import { isRailFrameType, railDeviceSpec } from "$lib/utils/hd-rail";
 
 const DEFAULT_RACK_WIDTHS = [19];
 
@@ -233,6 +235,100 @@ export function getCategoryDisplayName(category: DeviceCategory): string {
 
   return names[category] ?? category;
 }
+
+/**
+ * 当前项目的设备库口径（第 76 轮）：只展示 HD 机柜方案真正会用到的设备。
+ *
+ * 判据优先按“能否被容器接纳”而不是硬编码一长串 slug：
+ * - 板卡坞 / 导轨架本身；
+ * - 能插入板卡坞的板卡；
+ * - 能装入导轨架的导轨器件（空开、大/小电源、首尾模块，以及未来同类设备）。
+ * 其余 starter / 品牌 / 自定义设备一律不出现在设备库里。
+ */
+export const PROJECT_BAY_FRAME_SLUG = "hd-frame-12u-bay";
+export const PROJECT_RAIL_FRAME_SLUG = "hd-frame-6u-rail";
+
+export function isProjectPaletteDevice(device: DeviceType): boolean {
+  return (
+    // 容器按用户点名的两个型号收敛：12U 板卡坞 + 6U 导轨架。
+    // 数据里还存在 12U 导轨架 / 6U 空板，本设备库不展示。
+    device.slug === PROJECT_BAY_FRAME_SLUG ||
+    device.slug === PROJECT_RAIL_FRAME_SLUG ||
+    isBayCardDeviceType(device) ||
+    railDeviceSpec(device) !== null
+  );
+}
+
+/** Filter a device pool down to the current project palette. */
+export function filterProjectPaletteDevices(
+  devices: DeviceType[],
+): DeviceType[] {
+  return devices.filter(isProjectPaletteDevice);
+}
+
+export type ProjectDeviceTypeGroupId =
+  "bay-frame" | "rail-frame" | "bay-card" | "rail-device" | "other";
+
+export interface ProjectDeviceTypeGroup {
+  id: ProjectDeviceTypeGroupId;
+  title: string;
+  devices: DeviceType[];
+}
+
+const projectDeviceTypeGroupOrder: ProjectDeviceTypeGroupId[] = [
+  "bay-frame",
+  "rail-frame",
+  "bay-card",
+  "rail-device",
+  "other",
+];
+
+const projectDeviceTypeGroupTitles: Record<ProjectDeviceTypeGroupId, string> = {
+  "bay-frame": "板卡坞",
+  "rail-frame": "导轨架",
+  "bay-card": "板卡",
+  "rail-device": "导轨器件",
+  other: "其他",
+};
+
+function projectDeviceTypeGroupId(
+  device: DeviceType,
+): ProjectDeviceTypeGroupId {
+  if (isBayFrameType(device)) return "bay-frame";
+  if (isRailFrameType(device)) return "rail-frame";
+  if (isBayCardDeviceType(device)) return "bay-card";
+  if (railDeviceSpec(device) !== null) return "rail-device";
+  return "other";
+}
+
+/**
+ * “其他”类别里多种设备混在一起时，按设备类型再分一层。
+ * 同一套分组也用于“层板”（板卡坞 / 导轨架）与“电源”（导轨器件），
+ * 空分组直接省略，避免出现内容为 0 的子分类。
+ */
+export function groupProjectDevicesByType(
+  devices: DeviceType[],
+): ProjectDeviceTypeGroup[] {
+  const buckets = new Map<ProjectDeviceTypeGroupId, DeviceType[]>();
+
+  for (const device of devices) {
+    const id = projectDeviceTypeGroupId(device);
+    const bucket = buckets.get(id) ?? [];
+    bucket.push(device);
+    buckets.set(id, bucket);
+  }
+
+  return projectDeviceTypeGroupOrder
+    .filter((id) => (buckets.get(id)?.length ?? 0) > 0)
+    .map((id) => ({
+      id,
+      title: projectDeviceTypeGroupTitles[id],
+      devices: buckets.get(id) ?? [],
+    }));
+}
+
+/** 类别模式默认展开的第一个项目类别（旧的 server 已不在项目库里）。 */
+export const PROJECT_DEFAULT_CATEGORY: DeviceCategory = "power";
 
 /**
  * Shared comparator for device and brand display names. Numeric-aware so model

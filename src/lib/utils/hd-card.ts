@@ -13,6 +13,8 @@
  * This module is part of our own code (not upstream Rackula).
  */
 
+import type { DeviceType } from "$lib/types";
+
 /** Fixed front-panel width of an HD board card, in millimetres. */
 export const HD_CARD_WIDTH_MM = 49;
 
@@ -53,6 +55,31 @@ export function hdCardWidthMm(columnMm: number): number {
  */
 export function hdCardWidthPx(columnPx: number, pxPerMm: number): number {
   if (!Number.isFinite(columnPx) || columnPx <= 0) return 0;
-  const fixed = pxPerMm > 0 ? HD_CARD_WIDTH_MM * pxPerMm : columnPx * HD_CARD_REFERENCE_COLUMN_RATIO;
+  const fixed =
+    pxPerMm > 0
+      ? HD_CARD_WIDTH_MM * pxPerMm
+      : columnPx * HD_CARD_REFERENCE_COLUMN_RATIO;
   return Math.min(fixed, columnPx * HD_CARD_MAX_COLUMN_FRACTION);
+}
+
+/**
+ * Container is an HD board bay: every slot is a vertical card column.
+ * 当前项目只用 12U 板卡坞，但判据按 mountKind 写，便于未来扩展。
+ */
+export function isBayFrameType(type?: DeviceType | null): boolean {
+  const slots = type?.slots ?? [];
+  return slots.length > 0 && slots.every((slot) => slot.mountKind === "bay");
+}
+
+/**
+ * Device can be inserted into an HD board bay.
+ * 与 2D/3D/碰撞检测中的板卡判据保持一致：`hd-card-*` 前缀是稳定契约，
+ * `hdLightCount` 让自定义板卡也能被识别。
+ */
+export function isBayCardDeviceType(type?: DeviceType | null): boolean {
+  if (!type) return false;
+  return (
+    type.slug.startsWith("hd-card-") ||
+    typeof type.custom_fields?.hdLightCount === "number"
+  );
 }

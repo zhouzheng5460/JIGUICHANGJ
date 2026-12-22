@@ -1,7 +1,6 @@
 # Rack3D 扩展说明（基于 Rackula 二次开发）
 
-> 本文件是 **Rack3D 自有文档**，不属于 Rackula 上游内容。
-> 上游说明见 `README.md`。
+> 本文件是 **Rack3D 自有文档**，不属于 Rackula 上游内容。上游说明见 `README.md`。
 
 ---
 
@@ -38,8 +37,7 @@ npm run check                  # svelte-check 类型检查（当前 0 error / 0 
 
 > 依赖里 `sharp` / `playwright` 仅用于图片处理与 E2E，不影响开发与运行。
 
-> ⚠️ **`npm install` 若卡在「建完空目录后不动」，是工具沙箱拦截了 `node_modules` 写入，
-> 不是网速问题**。请让执行命令脱离沙箱（`dangerouslyDisableSandbox`）后重跑。
+> ⚠️ **`npm install` 若卡在「建完空目录后不动」，是工具沙箱拦截了 `node_modules` 写入，不是网速问题**。请让执行命令脱离沙箱（`dangerouslyDisableSandbox`）后重跑。
 
 ### 遥测联调（可选）
 
@@ -51,20 +49,15 @@ node tools/mock-telemetry-server.mjs --port 8787 --count 12
 npm run dev
 ```
 
-在「实时数据映射」页签把适配器改为 **REST / HTTP 轮询**，端点填
-`http://127.0.0.1:8787/api/devices`，再为机柜/设备新增绑定即可。
+在「实时数据映射」页签把适配器改为 **REST / HTTP 轮询**，端点填 `http://127.0.0.1:8787/api/devices`，再为机柜/设备新增绑定即可。
 
 > 零配置演示可直接选 **本地模拟器（演示）** 适配器，无需启动任何服务端。
 
-> ⚠️ `index.html` 的 meta CSP 为 `connect-src 'self'`，浏览器会拦截跨域直连。
-> 演示阶段请使用 **本地模拟器** 适配器（零配置、开箱可用）；
-> 正式接入采集平台时，请在部署层（`deploy/security-headers.conf`）追加
-> `connect-src` 域名，不要改动上游 `index.html`。
+> ⚠️ `index.html` 的 meta CSP 为 `connect-src 'self'`，浏览器会拦截跨域直连。演示阶段请使用 **本地模拟器** 适配器（零配置、开箱可用）；正式接入采集平台时，请在部署层（`deploy/security-headers.conf`）追加 `connect-src` 域名，不要改动上游 `index.html`。
 
 ### 端到端验证工具（`tools/`）
 
-本机无 Chrome，但有 Edge，因此用工程自带的 `playwright-core` 驱动系统 Edge，
-**无需下载 Chromium**：
+本机无 Chrome，但有 Edge，因此用工程自带的 `playwright-core` 驱动系统 Edge， **无需下载 Chromium**：
 
 ```bash
 node tools/e2e.mjs tools/rack3d-verify-v3.mjs   # 推荐入口：同进程内起 Vite → 跑脚本 → 关 Vite
@@ -86,10 +79,7 @@ node tools/rack3d-pixel-probe.mjs # 画布像素网格采样（定位顶视图/�
 node tools/rack3d-ls-dump.mjs     # 导出浏览器 localStorage，用于分析布局 schema
 ```
 
-> ⚠️ **本机沙箱会在宿主命令结束时回收整棵进程树**：后台任务、`Start-Process`、
-> detached 子进程都活不过一条命令，所以"先起服务、再跑探针"两步走一定失败。
-> `tools/e2e.mjs` 把「起 Vite → 跑脚本 → 关 Vite」放进**同一进程组**，是唯一稳定姿势。
-> 起 Vite 涉及写 `node_modules/.vite` 缓存，命令需要 `dangerouslyDisableSandbox`。
+> ⚠️ **本机沙箱会在宿主命令结束时回收整棵进程树**：后台任务、`Start-Process`、detached 子进程都活不过一条命令，所以"先起服务、再跑探针"两步走一定失败。 `tools/e2e.mjs` 把「起 Vite → 跑脚本 → 关 Vite」放进**同一进程组**，是唯一稳定姿势。起 Vite 涉及写 `node_modules/.vite` 缓存，命令需要 `dangerouslyDisableSandbox`。
 
 `rack3d-verify-v3.mjs` 覆盖 A–J 十一项断言：
 
@@ -106,11 +96,7 @@ node tools/rack3d-ls-dump.mjs     # 导出浏览器 localStorage，用于分析�
 | I | 2D 画布点选机柜 → 3D 整柜选中 + 机柜弹窗（双向同步的 2D→3D 方向） |
 | J | 2D 画布点空白 → 3D 复位到未选中、弹窗数归零 |
 
-> ⚠️ **轮廓"遮挡强度"要用通道差当代理量，不能靠粉色像素计数**：
-> 换个视角后物体在屏幕上的投影尺寸也变了，像素计数既受强度影响也受几何影响，
-> 无法区分"变弱"和"变小"。`r - g` 差值只取决于混色 alpha（纯粉 ≈ 134，
-> 混到柜体灰面上按 alpha 线性衰减），换视角不会干扰，是稳定可比的强度代理量。
-> 实测：正视图 `max(r-g)=190` → 顶视图（被顶板挡住）= 91，约为 48%。
+> ⚠️ **轮廓"遮挡强度"要用通道差当代理量，不能靠粉色像素计数**：换个视角后物体在屏幕上的投影尺寸也变了，像素计数既受强度影响也受几何影响，无法区分"变弱"和"变小"。`r - g` 差值只取决于混色 alpha（纯粉 ≈ 134，混到柜体灰面上按 alpha 线性衰减），换视角不会干扰，是稳定可比的强度代理量。实测：正视图 `max(r-g)=190` → 顶视图（被顶板挡住）= 91，约为 48%。
 
 `rack3d-verify-v4.mjs` 覆盖 K–O 五项断言：
 
@@ -136,13 +122,9 @@ node tools/rack3d-ls-dump.mjs     # 导出浏览器 localStorage，用于分析�
 | T | 透视（xray）模式下**机柜外壳不参与拾取**：同一坐标在实体模式下选中机柜、透视模式下不选中（按「点空白」处理）；点柜内设备仍可正常选中 |
 | U | 3D 弹窗列出**全部**绑定指标（功率/电流/电压/温度/湿度/状态/开关/转速）：设备弹窗 11 行（含进度条 + 趋势图），机柜弹窗 13 行（柜级绑定 + 进度条） |
 
-> ⚠️ **弹窗指标行与进度条/趋势图刻意会重复显示同一个数值**：行给"精确读数"，
-> 图给"占比 / 趋势"，二者口径一致（`METRIC_FULL_SCALE` 与阈值 `crit` 同源）。
-> 不要为了去重把数值指标从行里滤掉——那正是「弹窗缺指标项」这个需求的起因。
+> ⚠️ **弹窗指标行与进度条/趋势图刻意会重复显示同一个数值**：行给"精确读数"，图给"占比 / 趋势"，二者口径一致（`METRIC_FULL_SCALE` 与阈值 `crit` 同源）。不要为了去重把数值指标从行里滤掉——那正是「弹窗缺指标项」这个需求的起因。
 
-> ⚠️ **透视模式下关掉外壳选中，必须在 `pick()` 里做而不是 `hitTestRacks()`**：
-> `debugProbe()` 诊断接口复用 `hitTestRacks()`，如果在里面过滤，探针就再也看不到
-> 外壳命中，验证脚本会失去"扫描外壳点"的能力。
+> ⚠️ **透视模式下关掉外壳选中，必须在 `pick()` 里做而不是 `hitTestRacks()`**： `debugProbe()` 诊断接口复用 `hitTestRacks()`，如果在里面过滤，探针就再也看不到外壳命中，验证脚本会失去"扫描外壳点"的能力。
 
 `rack3d-verify-v6.mjs` 覆盖 V–Y 四项断言：
 
@@ -165,65 +147,37 @@ node tools/rack3d-ls-dump.mjs     # 导出浏览器 localStorage，用于分析�
 | C3 | 关闭机柜弹窗后，该机柜标签恢复 `visible = true` |
 
 > ⚠️ **机柜名称标签是装饰性 Sprite，必须"三不"：不计入取景包围盒、不参与射线拾取、不随主题重绘**。
-> - 不计入取景：`setFromObject(runtime.group)` 会把标签一起算进去，而标签浮在柜顶且比柜体还宽（0.72m），
->   一旦计入就会把 `focusRack()` / `rackDepth()` 的包围盒撑大、相机被推远、机柜本体显小。
->   因此新增 `rackBodyBox(runtime)` 显式跳过 `labelSprite`，`focusRack()` 与 `rackDepth()` 都用它。
+>
+> - 不计入取景：`setFromObject(runtime.group)` 会把标签一起算进去，而标签浮在柜顶且比柜体还宽（0.72m），一旦计入就会把 `focusRack()` / `rackDepth()` 的包围盒撑大、相机被推远、机柜本体显小。因此新增 `rackBodyBox(runtime)` 显式跳过 `labelSprite`，`focusRack()` 与 `rackDepth()` 都用它。
 > - 不参与拾取：标签 `sprite.raycast = () => {}`，否则点机柜顶部附近会误命中标签、或在 xray 下挡住柜内设备的穿透点击。
-> - 不随主题重绘：标签用深色药丸 + 白字，暗/亮两套主题下都可读，省去 `applyTheme()` 里重建纹理。
->   标签是 `group` 的子节点，随机柜平移自动跟随；`setRackLabelHidden(rackId, hidden)` 控制显隐，
->   由 `Rack3DViewer` 的 `$effect`（监听 `rackPopup`）在"选中该柜且弹窗打开"时隐藏、关闭后恢复。
+> - 不随主题重绘：标签用深色药丸 + 白字，暗/亮两套主题下都可读，省去 `applyTheme()` 里重建纹理。标签是 `group` 的子节点，随机柜平移自动跟随；`setRackLabelHidden(rackId, hidden)` 控制显隐，由 `Rack3DViewer` 的 `$effect`（监听 `rackPopup`）在"选中该柜且弹窗打开"时隐藏、关闭后恢复。
 
-> ⚠️ **弹窗夹取必须用实测尺寸，不能用常量估算**。
-> 卡片高度由指标行数决定（8 个指标 + 进度条 + 趋势图 ≈ 469px），常量 250px 会让
-> `yMin/yMax` 算出一个"装得下"的假区间，卡片实际顶出视窗压到标题栏上。
-> 做法：`getDeviceAnchor/getRackAnchor` 接受可选的 `cardWidth/cardHeight`，
-> 组件在渲染循环里直接读 `popupEl.offsetWidth/offsetHeight` 传入；
-> CSS 再加 `max-height: calc(100% - 16px); overflow-y: auto` 兜底，
-> 视窗加 `overflow: hidden` 作最后防线。
+> ⚠️ **弹窗夹取必须用实测尺寸，不能用常量估算**。卡片高度由指标行数决定（8 个指标 + 进度条 + 趋势图 ≈ 469px），常量 250px 会让 `yMin/yMax` 算出一个"装得下"的假区间，卡片实际顶出视窗压到标题栏上。做法：`getDeviceAnchor/getRackAnchor` 接受可选的 `cardWidth/cardHeight`，组件在渲染循环里直接读 `popupEl.offsetWidth/offsetHeight` 传入；CSS 再加 `max-height: calc(100% - 16px); overflow-y: auto` 兜底，视窗加 `overflow: hidden` 作最后防线。
 
-> ⚠️ **验证"点空白/点外壳"前必须先关掉上一轮弹窗**：弹窗浮在画布上层且
-> `pointer-events: auto`，它盖住的区域里 `debugProbe` 扫出的坐标点下去实际命中的是
-> 弹窗，画布根本收不到 click——症状是"机柜弹窗切不过去"，极易误判成选中逻辑坏了。
-> 先 `document.querySelectorAll(".popup-close").forEach(b => b.click())`。
+> ⚠️ **验证"点空白/点外壳"前必须先关掉上一轮弹窗**：弹窗浮在画布上层且 `pointer-events: auto`，它盖住的区域里 `debugProbe` 扫出的坐标点下去实际命中的是弹窗，画布根本收不到 click——症状是"机柜弹窗切不过去"，极易误判成选中逻辑坏了。先 `document.querySelectorAll(".popup-close").forEach(b => b.click())`。
 
-> ⚠️ **像素统计脚本必须挂上 mock 遥测绑定**：没有绑定 = 所有设备状态是「未接入」，
-> 机身与被测色全是灰的，`devicePixelPct` 会恒为 0，看起来像"读画布坏了"。
-> 排查顺序永远是：先怀疑探针的**输入数据**，再怀疑引擎，最后才怀疑读回机制。
+> ⚠️ **像素统计脚本必须挂上 mock 遥测绑定**：没有绑定 = 所有设备状态是「未接入」，机身与被测色全是灰的，`devicePixelPct` 会恒为 0，看起来像"读画布坏了"。排查顺序永远是：先怀疑探针的**输入数据**，再怀疑引擎，最后才怀疑读回机制。
 
-> ⚠️ **"更亮了"这类主观断言必须做 A/B，不能设绝对阈值**。
-> 绝对亮度受相机距离、主题、设备数量、遥测状态共同影响，阈值毫无说服力。
-> 做法：在运行期把旧参数直接套回活场景（`ambientLight.intensity`、材质 `metalness`、
-> 重算 `userData.baseColour` 后 `setDeviceStatuses()`），同一相机同一场景再测一次，
-> 用比值下断言；测完走 `setSceneTheme(c.theme)` 正常还原并顺带验证可复原性。
+> ⚠️ **"更亮了"这类主观断言必须做 A/B，不能设绝对阈值**。绝对亮度受相机距离、主题、设备数量、遥测状态共同影响，阈值毫无说服力。做法：在运行期把旧参数直接套回活场景（`ambientLight.intensity`、材质 `metalness`、重算 `userData.baseColour` 后 `setDeviceStatuses()`），同一相机同一场景再测一次，用比值下断言；测完走 `setSceneTheme(c.theme)` 正常还原并顺带验证可复原性。
 
-> ⚠️ **验证脚本里的点击坐标不能手填比例，必须由引擎算出**。
-> 3D 视口在本机是**竖长条**（canvas 约 393×701，宽高比 0.56），场景按"宽度受限"
-> 取景，机柜只占屏幕中间约 1/4 高度——任何硬编码的 `(0.1, 0.8)` 之类比例都会落在
-> 机柜之外，表现为"点什么都没反应"，从而误判成功能坏了。
-> 正确做法：用引擎只读诊断接口 `window.__rack3d.debugProbe(x, y)` 在画布上**扫描**出
-> 满足条件的坐标（命中指定机柜且未命中设备 / 命中指定设备 / 什么都没命中）再点它。
-> 另外**扫描必须趁"全场景取景"时做完**：一旦选中某个机柜，自动聚焦就把相机推过去了，
-> 另一个机柜随即移出视野，再扫也扫不到。
+> ⚠️ **验证脚本里的点击坐标不能手填比例，必须由引擎算出**。3D 视口在本机是**竖长条**（canvas 约 393×701，宽高比 0.56），场景按"宽度受限" 取景，机柜只占屏幕中间约 1/4 高度——任何硬编码的 `(0.1, 0.8)` 之类比例都会落在机柜之外，表现为"点什么都没反应"，从而误判成功能坏了。正确做法：用引擎只读诊断接口 `window.__rack3d.debugProbe(x, y)` 在画布上**扫描**出满足条件的坐标（命中指定机柜且未命中设备 / 命中指定设备 / 什么都没命中）再点它。另外**扫描必须趁"全场景取景"时做完**：一旦选中某个机柜，自动聚焦就把相机推过去了，另一个机柜随即移出视野，再扫也扫不到。
 
-脚本会输出客观指标：`pageerror` 数量、3D 画布非背景像素占比、
-`placeholder/title/aria-label` 的翻译结果、以及本该被译掉的英文残句清单。
+脚本会输出客观指标：`pageerror` 数量、3D 画布非背景像素占比、 `placeholder/title/aria-label` 的翻译结果、以及本该被译掉的英文残句清单。
 
 `rack3d-verify-v2.mjs` 覆盖 A–H 八组断言：
 
-| 断言 | 含义 |
-| --- | --- |
-| A | 默认相机为「正交」，视角下拉含 斜视/正视/侧视/顶视 |
-| B | 四个视角预设切换后画面均改变且都完整落在视口内 |
-| C | 正交 ↔ 透视切换保构图（覆盖率不发生数量级跳变） |
-| D | 自动聚焦：开启时点击设备显著放大，关闭时不放大 |
-| E | 选中高光：出现选中色（粉）像素，且关闭数据卡片后仍保留 |
-| F | 状态染色：出现状态色（绿 / 琥珀 / 红）像素 |
-| G | 弹窗新布局：行式列表 + 进度条 + 折线路径非空 + `contained` |
-| H | 摆放：元素面板、地面落地、浮动条改色并落库 |
+| 断言 | 含义                                                       |
+| ---- | ---------------------------------------------------------- |
+| A    | 默认相机为「正交」，视角下拉含 斜视/正视/侧视/顶视         |
+| B    | 四个视角预设切换后画面均改变且都完整落在视口内             |
+| C    | 正交 ↔ 透视切换保构图（覆盖率不发生数量级跳变）            |
+| D    | 自动聚焦：开启时点击设备显著放大，关闭时不放大             |
+| E    | 选中高光：出现选中色（粉）像素，且关闭数据卡片后仍保留     |
+| F    | 状态染色：出现状态色（绿 / 琥珀 / 红）像素                 |
+| G    | 弹窗新布局：行式列表 + 进度条 + 折线路径非空 + `contained` |
+| H    | 摆放：元素面板、地面落地、浮动条改色并落库                 |
 
-> ⚠️ **画布像素统计必须按「原生分辨率」采样 + 用「色相关系」判色**：
-> 线框只有 1px 宽，先缩小再判色会把线宽稀释成背景色（粉 `#ff79c6` 缩到 0.7px
-> 变成 `(184,91,147)`），用欧氏距离判色会直接漏检。
+> ⚠️ **画布像素统计必须按「原生分辨率」采样 + 用「色相关系」判色**：线框只有 1px 宽，先缩小再判色会把线宽稀释成背景色（粉 `#ff79c6` 缩到 0.7px 变成 `(184,91,147)`），用欧氏距离判色会直接漏检。
 
 `rack3d-verify-opt.mjs` 额外输出：
 
@@ -235,10 +189,7 @@ node tools/rack3d-ls-dump.mjs     # 导出浏览器 localStorage，用于分析�
 | `moved` | 轨道旋转后卡片是否跟随相机移动 |
 | `XRAY PICK` | 透视模式下能否"看穿柜体"点中内部设备 |
 
-> ⚠️ **探针读计算样式前必须先把鼠标移开**：Playwright 点击后鼠标会停在元素上，
-> 若目标恰好被后续打开的面板覆盖，读到的是 `:hover` 态色值，会得出"样式没生效"的错误结论。
-
-
+> ⚠️ **探针读计算样式前必须先把鼠标移开**：Playwright 点击后鼠标会停在元素上，若目标恰好被后续打开的面板覆盖，读到的是 `:hover` 态色值，会得出"样式没生效"的错误结论。
 
 ---
 
@@ -246,9 +197,7 @@ node tools/rack3d-ls-dump.mjs     # 导出浏览器 localStorage，用于分析�
 
 ### 为什么不是逐组件替换
 
-Rackula 有 150+ Svelte 组件、800+ 条界面文案。逐条替换会把自有改动散布到几乎
-每个上游文件，后续 `upstream/main` rebase 将不可维护（企划 6.4 要求上游代码原则上不动）。
-因此采用**运行期 DOM 词典层**：
+Rackula 有 150+ Svelte 组件、800+ 条界面文案。逐条替换会把自有改动散布到几乎每个上游文件，后续 `upstream/main` rebase 将不可维护（企划 6.4 要求上游代码原则上不动）。因此采用**运行期 DOM 词典层**：
 
 ```text
 src/lib/i18n/
@@ -297,20 +246,17 @@ export const TEXT: Record<string, string> = {
 | `RULES` | 正则替换；替换值为字符串（`$1` 引用捕获组）或函数 |
 | 整句通道 | 上游含插值的句子（`No {face}-facing devices yet.`）在 DOM 上是多个文本节点，逐节点匹配永远对不上，由 `applyComposed` 按**整句**匹配并整体替换 |
 
-另外，翻译覆盖 `placeholder` / `title` / `aria-label` / `alt` / `data-tooltip`
-五个属性，且**必须遍历整棵子树** —— 只处理根元素会让所有后代属性漏翻。
+另外，翻译覆盖 `placeholder` / `title` / `aria-label` / `alt` / `data-tooltip` 五个属性，且**必须遍历整棵子树** —— 只处理根元素会让所有后代属性漏翻。
 
-> 注意：若用脚本按英文 `aria-label` 定位元素，汉化生效后会失效（属性已被译成中文），
-> 请改用 `class` 或 `data-testid`。
-
+> 注意：若用脚本按英文 `aria-label` 定位元素，汉化生效后会失效（属性已被译成中文），请改用 `class` 或 `data-testid`。
 
 ### 切换语言
 
-默认中文。切换后整页重载（译文替换不可逆，重载是最可靠的还原路径）。
-临时切回英文可在浏览器控制台执行：
+默认中文。切换后整页重载（译文替换不可逆，重载是最可靠的还原路径）。临时切回英文可在浏览器控制台执行：
 
 ```js
-localStorage.setItem("rack3d_locale", "en"); location.reload();
+localStorage.setItem("rack3d_locale", "en");
+location.reload();
 ```
 
 ---
@@ -326,14 +272,15 @@ localStorage.setItem("rack3d_locale", "en"); location.reload();
 
 ### 扩展一个新平台
 
-在 `src/lib/telemetry/store.svelte.ts` 的 `ADAPTER_RUNNERS` 注册表里加一项即可，
-**不需要改动面板与 3D 层**：
+在 `src/lib/telemetry/store.svelte.ts` 的 `ADAPTER_RUNNERS` 注册表里加一项即可， **不需要改动面板与 3D 层**：
 
 ```ts
 const ADAPTER_RUNNERS: Record<AdapterType, Runner | null> = {
-  mock: (binding) => { /* ... */ },
+  mock: (binding) => {
+    /* ... */
+  },
   rest: (binding) => pollRest(binding),
-  mqtt: (binding) => pollMqtt(binding),   // ← 新增
+  mqtt: (binding) => pollMqtt(binding), // ← 新增
   // ...
 };
 ```
@@ -342,20 +289,19 @@ const ADAPTER_RUNNERS: Record<AdapterType, Runner | null> = {
 
 优先按绑定里的 `point_map`（原始点位 → 标准指标）映射；未配置时按字段别名自动识别：
 
-| 采集平台字段 | 标准指标 |
-| --- | --- |
-| `power` / `power_w` / `watts` | `power_w` |
-| `temp` / `temperature` | `temp_c` |
-| `on` / `off` / `switch` / `power_state` | `on_off` |
-| `status` / `state` | `status` |
-| `rpm` / `fan_rpm` | `rpm` |
-| `current` / `amp` | `current_a` |
-| `voltage` | `voltage_v` |
+| 采集平台字段                            | 标准指标    |
+| --------------------------------------- | ----------- |
+| `power` / `power_w` / `watts`           | `power_w`   |
+| `temp` / `temperature`                  | `temp_c`    |
+| `on` / `off` / `switch` / `power_state` | `on_off`    |
+| `status` / `state`                      | `status`    |
+| `rpm` / `fan_rpm`                       | `rpm`       |
+| `current` / `amp`                       | `current_a` |
+| `voltage`                               | `voltage_v` |
 
 ### 断链兜底
 
-连续失败时保留最后一帧并标记 `bad`（面板显示「链路异常」，3D 指示灯转红），
-超过 8 秒无新帧自动降级为 `stale`。**绝不静默显示假数据。**
+连续失败时保留最后一帧并标记 `bad`（面板显示「链路异常」，3D 指示灯转红），超过 8 秒无新帧自动降级为 `stale`。**绝不静默显示假数据。**
 
 ---
 
@@ -375,41 +321,30 @@ const ADAPTER_RUNNERS: Record<AdapterType, Runner | null> = {
 
 #### U 位对齐（易错点）
 
-Rackula 的内部单位是「1 起算」的：**U1 对应 `position = UNITS_PER_U = 6`**，而不是 0
-（见 `src/lib/utils/position.ts` 与 `collision.ts`：`U1 = UNITS_PER_U`，
-设备占位 `[position, position + uHeight*6 - 1]`，柜顶上限 `height*6 + 5`）。
-而 3D 机箱底板在 `y = 0`、`u=0` 刻度线也在 `y = 0`。因此换算必须减 1U：
+Rackula 的内部单位是「1 起算」的：**U1 对应 `position = UNITS_PER_U = 6`**，而不是 0（见 `src/lib/utils/position.ts` 与 `collision.ts`：`U1 = UNITS_PER_U`，设备占位 `[position, position + uHeight*6 - 1]`，柜顶上限 `height*6 + 5`）。而 3D 机箱底板在 `y = 0`、`u=0` 刻度线也在 `y = 0`。因此换算必须减 1U：
 
 ```ts
 const yBottom = (device.position / UNITS_PER_U - 1) * U_HEIGHT_M;
 ```
 
-若写成 `position / UNITS_PER_U * U_HEIGHT_M`，**所有设备会整体上移 1U**：
-U1 设备悬空一格、最高 U 的设备溢出柜顶（顶视图会看到「柜顶伸出两块矩形」）。
-这是本项目真实踩过的坑，排查时先看顶视图有没有溢出、底视图有没有空一格。
+若写成 `position / UNITS_PER_U * U_HEIGHT_M`，**所有设备会整体上移 1U**：U1 设备悬空一格、最高 U 的设备溢出柜顶（顶视图会看到「柜顶伸出两块矩形」）。这是本项目真实踩过的坑，排查时先看顶视图有没有溢出、底视图有没有空一格。
 
 #### 设备盒体定位基准（另一个易错点）
 
-设备盒体比 U 槽位**矮**（`boxHeight = 机箱高 × 0.94`，留出上下散热缝），
-所以定位基准必须是**盒体包围盒的底边**，而不是槽位中心：
+设备盒体比 U 槽位**矮**（`boxHeight = 机箱高 × 0.94`，留出上下散热缝），所以定位基准必须是**盒体包围盒的底边**，而不是槽位中心：
 
 ```ts
 const boxHeight = deviceHeight * 0.94;
 const yBottom = (device.position / UNITS_PER_U - 1) * U_HEIGHT_M;
-const yCenter = yBottom + boxHeight / 2;      // ← 以底边为基准，不是槽位中心
+const yCenter = yBottom + boxHeight / 2; // ← 以底边为基准，不是槽位中心
 ```
 
-若按槽位中心对齐（`yCenter = yBottom + deviceHeight / 2`），盒体整体上浮
-`deviceHeight × 0.03`（1U 约 1.3mm），看起来就是"设备浮在槽里 / 和相邻件穿模"。
-柜体顶底板同理要贴在柜体**外表面**（`y = ±0.006` / `heightM ± 0.006`）：
-若把 12mm 板厚嵌进柜内，最高那台设备的顶面必然与顶板互相穿插。
+若按槽位中心对齐（`yCenter = yBottom + deviceHeight / 2`），盒体整体上浮 `deviceHeight × 0.03`（1U 约 1.3mm），看起来就是"设备浮在槽里 / 和相邻件穿模"。柜体顶底板同理要贴在柜体**外表面**（`y = ±0.006` / `heightM ± 0.006`）：若把 12mm 板厚嵌进柜内，最高那台设备的顶面必然与顶板互相穿插。
 
 ### 交互
 
 - 左键拖拽旋转 / 滚轮缩放 / 右键平移
-- 点击**机柜柜体**（立柱 / 顶底板）→ 整柜进入选中态：整柜轮廓 + **柜级弹窗**
-  （规格 / 形态 / 设备数 / 柜内状态分布 / 柜级绑定），并同步 2D 画布的活动机柜；
-  开启自动聚焦时相机推近到整柜（宽度占视窗 80%）
+- 点击**机柜柜体**（立柱 / 顶底板）→ 整柜进入选中态：整柜轮廓 + **柜级弹窗** （规格 / 形态 / 设备数 / 柜内状态分布 / 柜级绑定），并同步 2D 画布的活动机柜；开启自动聚焦时相机推近到整柜（宽度占视窗 80%）
 - 点击设备 → 轮廓 + 状态染色 + 设备弹窗；开启自动聚焦时相机推近到该设备（占屏 85%）
 - **点击空白处** → 清空全部选中（含活动机柜），相机复位到「全部设备都可见」的取景
 - 底部工具条：重置视角 / 侧板显隐 / 遥测着色开关 / 导出 PNG
@@ -417,8 +352,7 @@ const yCenter = yBottom + boxHeight / 2;      // ← 以底边为基准，不是
 
 ### 2D ↔ 3D 选中双向同步
 
-`selection` store（`selectedType` / `selectedRackId` / `selectedDeviceId`）是**唯一真相源**，
-两个方向都往它写、也都从它读：
+`selection` store（`selectedType` / `selectedRackId` / `selectedDeviceId`）是**唯一真相源**，两个方向都往它写、也都从它读：
 
 | 方向 | 触发 | 结果 |
 | --- | --- | --- |
@@ -435,93 +369,55 @@ $effect(() => {
   const type = selection.selectedType;
   const deviceId = selection.selectedDeviceId ?? null;
   const rackId = selection.selectedRackId ?? null;
-  void sceneToken;                       // 控制器重建后要重放
-  untrack(() => { /* device → rack → 无选中 三分支 */ });
+  void sceneToken; // 控制器重建后要重放
+  untrack(() => {
+    /* device → rack → 无选中 三分支 */
+  });
 });
 ```
 
-> ⚠️ 3D 内点空白时，`onSelectRack(null)` 必须**无条件**清 `layoutStore.activeRackId`。
-> 若只在 `rackId` 为真时才写，3D 高亮会残留上一个机柜。
+> ⚠️ 3D 内点空白时，`onSelectRack(null)` 必须**无条件**清 `layoutStore.activeRackId`。若只在 `rackId` 为真时才写，3D 高亮会残留上一个机柜。
 
-> ⚠️ **自动聚焦的判断依据只能取 `selection` store，不能把 `layoutStore.activeRackId`
-> 或 `pickedRack` 算进去。**
-> `activeRackId` 是「侧栏活动机柜」语义——2D 画布点空白走的是
-> `selection.clearSelection()`，它**只清选中态、不会清 activeRackId**。
-> 早先的 key 写成 `selectedDeviceId | pickedRack | activeRackId`，于是
-> 「2D 画布点空白 → 相机复位到全场景 → key 仍解析出机柜 → 又 `focusRack()` 跳回去」，
-> 表现正是*复位后立刻跳回来聚焦*。
-> 现在 key 只由 `selectedDeviceId` / `selectedRackId` 组成：
-> 这两个 id 在 `clearSelection()` 里必被清空，因此无选中时天然不会误触发；
-> 而 3D 内点选本来就会回写 `selection`，功能不受影响。
+> ⚠️ **自动聚焦的判断依据只能取 `selection` store，不能把 `layoutStore.activeRackId` 或 `pickedRack` 算进去。** `activeRackId` 是「侧栏活动机柜」语义——2D 画布点空白走的是 `selection.clearSelection()`，它**只清选中态、不会清 activeRackId**。早先的 key 写成 `selectedDeviceId | pickedRack | activeRackId`，于是「2D 画布点空白 → 相机复位到全场景 → key 仍解析出机柜 → 又 `focusRack()` 跳回去」，表现正是*复位后立刻跳回来聚焦*。现在 key 只由 `selectedDeviceId` / `selectedRackId` 组成：这两个 id 在 `clearSelection()` 里必被清空，因此无选中时天然不会误触发；而 3D 内点选本来就会回写 `selection`，功能不受影响。
 
-> ⚠️ **多柜场景下"只有第一个机柜能点中"的根因**：
-> `THREE.Raycaster.params.Line.threshold` 默认是 **1 个世界单位**，而本场景整排机柜
-> 也只约 1m 宽——于是 U 位刻度线、线框叠加层的"射线-线段"判定几乎全屏误命中。
-> 再叠加"先命中的机柜就 `break`"的旧循环，第一个机柜只要被擦到就永远独占选中。
-> 修法两条一起上：① `Line.threshold` 降到 `0.004`、`Points.threshold` 降到 `0.01`；
-> ② 拾取改为 `hitTestRacks()`——**对每个机柜单独取最近命中，再全局比距离**，
-> 并把纯装饰的 `Line` 对象整体排除在拾取之外。
+> ⚠️ **多柜场景下"只有第一个机柜能点中"的根因**： `THREE.Raycaster.params.Line.threshold` 默认是 **1 个世界单位**，而本场景整排机柜也只约 1m 宽——于是 U 位刻度线、线框叠加层的"射线-线段"判定几乎全屏误命中。再叠加"先命中的机柜就 `break`"的旧循环，第一个机柜只要被擦到就永远独占选中。修法两条一起上：① `Line.threshold` 降到 `0.004`、`Points.threshold` 降到 `0.01`；② 拾取改为 `hitTestRacks()`——**对每个机柜单独取最近命中，再全局比距离**，并把纯装饰的 `Line` 对象整体排除在拾取之外。
 
 ### 相机与视角
 
-| 项 | 默认 | 说明 |
-| --- | --- | --- |
-| 投影 | **正交** | 工程读数优先，无近大远小畸变；可切透视用于观感 |
-| 视角 | **默认视图（斜视）** | 下拉可切 正视图 / 侧视图 / 顶视图 |
+| 项   | 默认                 | 说明                                           |
+| ---- | -------------------- | ---------------------------------------------- |
+| 投影 | **正交**             | 工程读数优先，无近大远小畸变；可切透视用于观感 |
+| 视角 | **默认视图（斜视）** | 下拉可切 正视图 / 侧视图 / 顶视图              |
 
 **取景填充比**（`frameBox(box, fill)`）——`fill` 是目标在"视窗较吃紧的那一维"上占的比例：
 
-| 场景 | 常量 | 值 |
-| --- | --- | --- |
-| 聚焦机柜 | `FRAME_FILL_RACK` | `0.8` |
-| 聚焦设备 | `FRAME_FILL_DEVICE` | `0.85` |
-| 全场景（视角预设 / 重置视角 / 清空选中） | `FRAME_FILL_SCENE` | `0.8` |
+| 场景                                     | 常量                | 值     |
+| ---------------------------------------- | ------------------- | ------ |
+| 聚焦机柜                                 | `FRAME_FILL_RACK`   | `0.8`  |
+| 聚焦设备                                 | `FRAME_FILL_DEVICE` | `0.85` |
+| 全场景（视角预设 / 重置视角 / 清空选中） | `FRAME_FILL_SCENE`  | `0.8`  |
 
-> 全场景取景的包围盒横跨**整排机柜的总宽**（`sceneWidth` 含柜间距），
-> 因此 `0.8` 的实际观感就是需求里的"所有机柜的宽度占视窗 80%"。
-> 早期取 0.88 会明显偏小（四周留白过多）。
+> 全场景取景的包围盒横跨**整排机柜的总宽**（`sceneWidth` 含柜间距），因此 `0.8` 的实际观感就是需求里的"所有机柜的宽度占视窗 80%"。早期取 0.88 会明显偏小（四周留白过多）。
 
-> ⚠️ 视口是**竖长条**（宽高比 ≈ 0.56）时机柜/设备都是横向更吃紧，
-> 所以实际表现就是"宽度占 80% / 85%"；横长视口下同一套参数会变成高度受限，
-> 这是几何约束，不是取景算法的问题。
+> ⚠️ 视口是**竖长条**（宽高比 ≈ 0.56）时机柜/设备都是横向更吃紧，所以实际表现就是"宽度占 80% / 85%"；横长视口下同一套参数会变成高度受限，这是几何约束，不是取景算法的问题。
 
-- 两套相机（`perspectiveCamera` / `orthoCamera`）常驻，切换时按当前 FOV
-  反推 `halfHeight` 并重新取景，**保证构图不跳变**。
-  切换相机必须**重建 `OrbitControls`**（它绑定在相机实例上）并释放旧实例。
-- 视角预设各对应一个单位方向向量，取景用**支撑函数投影**
-  （`extentOn(axis) = Σ|half_i · axis_i|`，即包围盒在相机三轴上的半投影），
-  比包围球更贴合正交视角，避免顶 / 侧视图溢出或过小。
-- ⚠️ 带 `direction` 取景时**必须当帧重算相机三轴**（worldUp × forward），
-  不能读 `camera.matrixWorld`——那是上一帧的姿态，会导致除斜视外全部取景失准。
+- 两套相机（`perspectiveCamera` / `orthoCamera`）常驻，切换时按当前 FOV 反推 `halfHeight` 并重新取景，**保证构图不跳变**。切换相机必须**重建 `OrbitControls`**（它绑定在相机实例上）并释放旧实例。
+- 视角预设各对应一个单位方向向量，取景用**支撑函数投影** （`extentOn(axis) = Σ|half_i · axis_i|`，即包围盒在相机三轴上的半投影），比包围球更贴合正交视角，避免顶 / 侧视图溢出或过小。
+- ⚠️ 带 `direction` 取景时**必须当帧重算相机三轴**（worldUp × forward），不能读 `camera.matrixWorld`——那是上一帧的姿态，会导致除斜视外全部取景失准。
 
 ### 选中轮廓（Selection Outline：深度/ID 遮罩 + 合并通道）
 
 实现是**三段式后处理**，不是外扩的 `EdgesGeometry` 线框：
 
 1. **主通道** → `sceneRT`：整个场景（颜色 + `DepthTexture`）；
-2. **遮罩通道** → `maskRT`：只把选中对象（或其整个机柜）标到 `MASK_LAYER`，
-   用白色 `overrideMaterial` 渲一遍（颜色 + 独立 `DepthTexture`）；
+2. **遮罩通道** → `maskRT`：只把选中对象（或其整个机柜）标到 `MASK_LAYER`，用白色 `overrideMaterial` 渲一遍（颜色 + 独立 `DepthTexture`）；
 3. **合并通道**：全屏四边形同时采样两张颜色与两张深度：
    - **轮廓环** = 对"选中物体大范围覆盖"做 5×5 邻域膨胀，再扣掉本体覆盖区；
-   - **可见性** = 遮罩非空 **且** 场景深度 ≈ 遮罩深度
-     （主通道里选中物体本身也参与渲染，所以"自己就是最前面那个面"等价于可见，
-     场景深度更近则说明被前面的几何体挡住）。
-     半透明件不写深度，因此不会把轮廓挡掉，与"透视模式能看穿柜体"的观感一致。
+   - **可见性** = 遮罩非空 **且** 场景深度 ≈ 遮罩深度（主通道里选中物体本身也参与渲染，所以"自己就是最前面那个面"等价于可见，场景深度更近则说明被前面的几何体挡住）。半透明件不写深度，因此不会把轮廓挡掉，与"透视模式能看穿柜体"的观感一致。
 
-这样做的收益正是需求里说的两点：轮廓**屏幕空间等宽**（不受物体远近影响），
-且**会被前方几何体正确遮挡**。
+这样做的收益正是需求里说的两点：轮廓**屏幕空间等宽**（不受物体远近影响），且**会被前方几何体正确遮挡**。
 
-> ⚠️ **合并通道必须做 linear→sRGB 输出编码，否则整场景偏暗约 4×**。`sceneRT`/`maskRT`
-> 是渲染目标，纹理默认**线性空间**；three.js 只会对"直渲到 canvas 的材质"自动套
-> `renderer.outputColorSpace`（sRGB）解码，**不会对 RT 纹理做这一步**。合并通道的
-> `ShaderMaterial` 是后处理、直写 `gl_FragColor` 到 canvas，若不在片元末尾写
-> `#include <colorspace_fragment>`，浏览器就把线性值当成 sRGB 显示 → 背景/地面/
-> 一切颜色都严重偏暗（如 `#191a21` 实际显示 ≈ `#050507`，`#31343f` ≈ `#080a0d`）。
-> 现象就是"颜色怎么调都还是很黑"。修法：在 `gl_FragColor = ...;` 之后、`}` 之前加
-> `#include <colorspace_fragment>`（见 `buildPostPipeline()` 的 composite 片元）。
-> 改主题色/调亮前务必确认此步已就位。
-> ⚠️ **composite 片元里的 GLSL `//` 注释绝不能带反引号**：误写 `` `#include <colorspace_fragment>` ``
-> 会提前闭合 JS 模板字符串，导致整文件 1527 报错、Vite 500。写 `#include` 注释时不要加反引号。
+> ⚠️ **合并通道必须做 linear→sRGB 输出编码，否则整场景偏暗约 4×**。`sceneRT`/`maskRT` 是渲染目标，纹理默认**线性空间**；three.js 只会对"直渲到 canvas 的材质"自动套 `renderer.outputColorSpace`（sRGB）解码，**不会对 RT 纹理做这一步**。合并通道的 `ShaderMaterial` 是后处理、直写 `gl_FragColor` 到 canvas，若不在片元末尾写 `#include <colorspace_fragment>`，浏览器就把线性值当成 sRGB 显示 → 背景/地面/ 一切颜色都严重偏暗（如 `#191a21` 实际显示 ≈ `#050507`，`#31343f` ≈ `#080a0d`）。现象就是"颜色怎么调都还是很黑"。修法：在 `gl_FragColor = ...;` 之后、`}` 之前加 `#include <colorspace_fragment>`（见 `buildPostPipeline()` 的 composite 片元）。改主题色/调亮前务必确认此步已就位。⚠️ **composite 片元里的 GLSL `//` 注释绝不能带反引号**：误写 `` `#include <colorspace_fragment>` `` 会提前闭合 JS 模板字符串，导致整文件 1527 报错、Vite 500。写 `#include` 注释时不要加反引号。
 
 #### 遮挡段弱化（不是直接抹掉）
 
@@ -535,52 +431,35 @@ float ringOccluded = occDil * (1.0 - occupied);   // 被挡住的那一段
 float strength = ringVisible >= 0.5 ? uAlpha : uOccludedAlpha;
 ```
 
-| uniform | 含义 | 值 |
-| --- | --- | --- |
-| `uAlpha` | 未被遮挡的轮廓强度 | `0.92` |
-| `uOccludedAlpha` | 被遮挡的轮廓强度 | `0.45` |
+| uniform          | 含义               | 值     |
+| ---------------- | ------------------ | ------ |
+| `uAlpha`         | 未被遮挡的轮廓强度 | `0.92` |
+| `uOccludedAlpha` | 被遮挡的轮廓强度   | `0.45` |
 
-> ⚠️ 遮挡强度**不能取得太低**：低于 ~0.4 时，混色结果叠在深色柜体/背景上会退化成
-> 几乎不可见的暗红（连"这是选中色"都看不出来），失去"提示方位"的意义。
-> 0.45 既能稳定辨认为选中色，又只有满强度的一半左右。
+> ⚠️ 遮挡强度**不能取得太低**：低于 ~0.4 时，混色结果叠在深色柜体/背景上会退化成几乎不可见的暗红（连"这是选中色"都看不出来），失去"提示方位"的意义。0.45 既能稳定辨认为选中色，又只有满强度的一半左右。
 
-> ⚠️ 不要把轮廓环的判定写成"环像素处的场景深度比较"。
-> 那样只会在**被遮挡物边缘之外**留下一条浮空的轮廓线：设备贴着柜体前沿时，
-> 膨胀出来的环会越过顶板边缘伸到背景上（背景深度远 → 判定"没被挡" → 按满强度画出来），
-> 顶视图就会看到柜体外侧浮着一条粉色直线。先按**覆盖**膨胀得到环，再用**可见性**
-> 决定这一段该用满强度还是弱强度，才是干净的。
+> ⚠️ 不要把轮廓环的判定写成"环像素处的场景深度比较"。那样只会在**被遮挡物边缘之外**留下一条浮空的轮廓线：设备贴着柜体前沿时，膨胀出来的环会越过顶板边缘伸到背景上（背景深度远 → 判定"没被挡" → 按满强度画出来），顶视图就会看到柜体外侧浮着一条粉色直线。先按**覆盖**膨胀得到环，再用**可见性** 决定这一段该用满强度还是弱强度，才是干净的。
 
-> ⚠️ 合并通道要采样**深度纹理**，所以两个渲染目标都配了 `DepthTexture`；
-> 若驱动/版本组合下多重采样渲染目标的深度解析不生效（读出来恒为 0），
-> 遮挡判定会整体失效。`tools/rack3d-verify-v3.mjs` 的 **E 断言**就是这条的回归保险。
+> ⚠️ 合并通道要采样**深度纹理**，所以两个渲染目标都配了 `DepthTexture`；若驱动/版本组合下多重采样渲染目标的深度解析不生效（读出来恒为 0），遮挡判定会整体失效。`tools/rack3d-verify-v3.mjs` 的 **E 断言**就是这条的回归保险。
 
 ### 状态染色
 
-- 高光/轮廓跟随 `selection` store 的选中真值（2D / 3D 共享），**不跟随弹窗**，
-  关闭数据卡片后轮廓仍在。
-- 状态染色：机身材质从基色向状态色按 `STATUS_TINTS` 强度插值，**每帧从基色出发**，
-  避免多帧叠加漂移。强度：正常 `0.35` / 告警 `0.62` / 严重 `0.72` / 离线 `0.65`。
+- 高光/轮廓跟随 `selection` store 的选中真值（2D / 3D 共享），**不跟随弹窗**，关闭数据卡片后轮廓仍在。
+- 状态染色：机身材质从基色向状态色按 `STATUS_TINTS` 强度插值，**每帧从基色出发**，避免多帧叠加漂移。强度：正常 `0.35` / 告警 `0.62` / 严重 `0.72` / 离线 `0.65`。
 - 机身材质存**两级颜色**，缺一不可：
   - `userData.dataColour` = 数据里的原始基色（**不随主题变**）；
   - `userData.baseColour` = 当前主题下的机身色（由 `dataColour` 灰度化 + 明度收敛得到）。
 
-  切主题时从 `dataColour` 重新折算 `baseColour`，再重跑一次 `setDeviceStatuses()`；
-  若只存 `baseColour`，切主题后颜色会被反复灰度化而逐次漂移。
-- 蓝色线框只染 `userData.rackTick === true` 的 U 位刻度线；
-  否则会把线框叠加层一起染成高亮色。刻度线的"非高亮色"取自当前主题
-  （`THEMES[theme].tick`），**不能写死**——否则切主题后会还原成暗色主题的刻度色。
+  切主题时从 `dataColour` 重新折算 `baseColour`，再重跑一次 `setDeviceStatuses()`；若只存 `baseColour`，切主题后颜色会被反复灰度化而逐次漂移。
 
+- 蓝色线框只染 `userData.rackTick === true` 的 U 位刻度线；否则会把线框叠加层一起染成高亮色。刻度线的"非高亮色"取自当前主题（`THEMES[theme].tick`），**不能写死**——否则切主题后会还原成暗色主题的刻度色。
 
 ### 场景元素摆放
 
 - 机柜与其内部设备**视为一个整体，不可在 3D 内移动**（位置仍由 2D 布局决定）。
-- 可摆放基础元素：立方体 / 球体 / 桌子 / 椅子。**优先地平面交互**，
-  高度摆放不是高频行为，因此拾取直接与 `Plane(y=0)` 求交。
-- 摆放模式：点击元素面板选中型号 → 点击地面落地；**若射线先命中机柜则拒绝落地**
-  （避免把元素塞进柜体）。拖拽时临时 `controls.enabled = false`，
-  且 `pointerdown/move/up` 监听**注册在 OrbitControls 之前**，否则轨道会抢事件。
-- 选中元素显示浮动条：8 色调色板改色 + 删除。元素持久化在
-  `localStorage: rack3d_scene_props`。
+- 可摆放基础元素：立方体 / 球体 / 桌子 / 椅子。**优先地平面交互**，高度摆放不是高频行为，因此拾取直接与 `Plane(y=0)` 求交。
+- 摆放模式：点击元素面板选中型号 → 点击地面落地；**若射线先命中机柜则拒绝落地** （避免把元素塞进柜体）。拖拽时临时 `controls.enabled = false`，且 `pointerdown/move/up` 监听**注册在 OrbitControls 之前**，否则轨道会抢事件。
+- 选中元素显示浮动条：8 色调色板改色 + 删除。元素持久化在 `localStorage: rack3d_scene_props`。
 
 ### 渲染模式（三档，工具条上方分段控件）
 
@@ -590,34 +469,19 @@ float strength = ringVisible >= 0.5 ? uAlpha : uOccludedAlpha;
 | 线框 `wireframe` | 叠加蓝色线框（cyan `#8be9fd`，`opacity 0.5` + `AdditiveBlending` 叠加发光），材质保持实体 | 看清轮廓与结构 |
 | 透视 `xray` | 叠加蓝色线框 + 机柜框架透明度降至 `0.2`、侧板 `0.08` | 看穿柜体，点选内部设备 |
 
-透视模式下射线拾取会**跳过半透明件继续往后找**，因此能直接点中柜内设备；
-命中「不透明且不属于任何设备」的物体（立柱、顶底板）则视为遮挡并停止。
+透视模式下射线拾取会**跳过半透明件继续往后找**，因此能直接点中柜内设备；命中「不透明且不属于任何设备」的物体（立柱、顶底板）则视为遮挡并停止。
 
-线框叠加层（`wireGroup` / `wireMaterials`）的 `LineBasicMaterial` 设 `opacity = 0.5` +
-`blending = AdditiveBlending`（叠加）：蓝色线框在实体之上呈"发光式"叠绘，而非普通半透明压暗。
-`AdditiveBlending` 在 three.js 枚举值为 `2`（`NormalBlending = 1`），`applyTheme()` 只改色不改混合模式。
+线框叠加层（`wireGroup` / `wireMaterials`）的 `LineBasicMaterial` 设 `opacity = 0.5` + `blending = AdditiveBlending`（叠加）：蓝色线框在实体之上呈"发光式"叠绘，而非普通半透明压暗。 `AdditiveBlending` 在 three.js 枚举值为 `2`（`NormalBlending = 1`），`applyTheme()` 只改色不改混合模式。
 
-> ⚠️ **地面必须是无光材质 `MeshBasicMaterial`，不能用 `MeshStandardMaterial`。**
-> 早期地面用 `MeshStandardMaterial`（受场景灯光影响），切视角/切主题时地面亮度会随打光忽明忽暗，
-> 与"地面色 == 背景色"的恒定观感冲突。改成 `MeshBasicMaterial` 后颜色只由主题决定，
-> `applyTheme()` 里 `this.floor.material.color.setHex(p.floor)` 仍生效（基类 `Material.color` 不变）。
+> ⚠️ **地面必须是无光材质 `MeshBasicMaterial`，不能用 `MeshStandardMaterial`。** 早期地面用 `MeshStandardMaterial`（受场景灯光影响），切视角/切主题时地面亮度会随打光忽明忽暗，与"地面色 == 背景色"的恒定观感冲突。改成 `MeshBasicMaterial` 后颜色只由主题决定， `applyTheme()` 里 `this.floor.material.color.setHex(p.floor)` 仍生效（基类 `Material.color` 不变）。
 
-透明度由 `applyRackOpacity()` **统一按「渲染模式 + 是否选中了别的机柜」计算**：
-选中某个机柜时，其余机柜框架压到 `0.18`、侧板 `0.06` 且 `depthWrite = false`
-（突出当前关注对象，同时不让它们挡住轮廓判定）。这层归并是必要的——
-否则「切渲染模式」会覆盖掉「他柜压暗」，反之亦然。
+透明度由 `applyRackOpacity()` **统一按「渲染模式 + 是否选中了别的机柜」计算**：选中某个机柜时，其余机柜框架压到 `0.18`、侧板 `0.06` 且 `depthWrite = false` （突出当前关注对象，同时不让它们挡住轮廓判定）。这层归并是必要的——否则「切渲染模式」会覆盖掉「他柜压暗」，反之亦然。
 
 ### 场景主题（黑 / 白，工具条分段控件）
 
-一键切换整套三维场景观感，**只改颜色与打光，不重建几何**
-（`setSceneTheme()` → `applyTheme()`）。配色风格对齐参考图「Future Smart Campus」：
-低彩度、明亮、影子很软，机身做灰度化，只保留状态色承担语义。
+一键切换整套三维场景观感，**只改颜色与打光，不重建几何** （`setSceneTheme()` → `applyTheme()`）。配色风格对齐参考图「Future Smart Campus」：低彩度、明亮、影子很软，机身做灰度化，只保留状态色承担语义。
 
-> **场景刻意不使用雾（`scene.fog = null`）**。
-> 本场景整体只有 ~1 米见方，任何有意义的 `fog near/far` 都会把机柜"洗"成背景色：
-> 暗色主题下等于给模型整体压暗，亮色主题下则把它冲淡。纵深层次改由
-> 地面网格 + 光照方向表达。实测去掉雾 + 强化半球光后，
-> **暗色主题机身面板平均亮度 65.9 → 103.7（+57%）**、全模型平均亮度 53.3 → 86.8（+63%）。
+> **场景刻意不使用雾（`scene.fog = null`）**。本场景整体只有 ~1 米见方，任何有意义的 `fog near/far` 都会把机柜"洗"成背景色：暗色主题下等于给模型整体压暗，亮色主题下则把它冲淡。纵深层次改由地面网格 + 光照方向表达。实测去掉雾 + 强化半球光后， **暗色主题机身面板平均亮度 65.9 → 103.7（+57%）**、全模型平均亮度 53.3 → 86.8（+63%）。
 
 | 项 | 暗色 `dark`（默认） | 亮色 `light` |
 | --- | --- | --- |
@@ -637,60 +501,35 @@ float strength = ringVisible >= 0.5 ? uAlpha : uOccludedAlpha;
 
 主题选择持久化在 `localStorage: rack3d_scene_theme`（`view.svelte.ts`）。
 
-> ⚠️ **半球光是"照亮暗部"的主力，比继续堆方向光有效得多。**
-> 方向光只能照亮迎光面，背光面/底面会留死黑；`HemisphereLight` 用天空色照朝上的面、
-> 用**地面色**照朝下与背光的面，能整体托起模型的暗部。
-> 所以它的 `groundColor` 不能设得太暗——旧值 `#2b313c` 几乎等于"再压一层暗"，
-> 现已提到 `#59626f`。
+> ⚠️ **半球光是"照亮暗部"的主力，比继续堆方向光有效得多。** 方向光只能照亮迎光面，背光面/底面会留死黑；`HemisphereLight` 用天空色照朝上的面、用**地面色**照朝下与背光的面，能整体托起模型的暗部。所以它的 `groundColor` 不能设得太暗——旧值 `#2b313c` 几乎等于"再压一层暗"，现已提到 `#59626f`。
 
-> ⚠️ **金属度必须由主题决定，不能写死在材质里。**
-> three.js 的 `MeshStandardMaterial` 在**没有环境贴图**时，金属度越高漫反射越少、
-> 镜面又无处可反射 → 直接渲染成近黑。这正是早期"整场景太暗"的主因。
-> 只调光强是治标不治本；**降低金属度**才是提亮材质的根本手段。
-> 早期暗色主题保留 `0.65` 是为了"近黑金属"的观感，但代价是整体发闷；
-> 现已降到 `0.35`（框架）/ `0.12`（机身），亮色主题更低（`0.06` / `0.04`）。
+> ⚠️ **金属度必须由主题决定，不能写死在材质里。** three.js 的 `MeshStandardMaterial` 在**没有环境贴图**时，金属度越高漫反射越少、镜面又无处可反射 → 直接渲染成近黑。这正是早期"整场景太暗"的主因。只调光强是治标不治本；**降低金属度**才是提亮材质的根本手段。早期暗色主题保留 `0.65` 是为了"近黑金属"的观感，但代价是整体发闷；现已降到 `0.35`（框架）/ `0.12`（机身），亮色主题更低（`0.06` / `0.04`）。
 
-> ⚠️ `applyTheme()` 必须能**完整复原**受主题影响的每一层状态：
-> 灯光/地面/网格/框架/侧板/线框/面板凹槽/灯座/机身颜色，
-> 以及**活动机柜高亮**（`setActiveRack(this.activeRackId)`）
-> 和**遥测状态染色**（`setDeviceStatuses(this.lastStatuses)`）。
-> 因此 `setActiveRack()` 要记住 `activeRackId`、`setDeviceStatuses()` 要记住 `lastStatuses`，
-> 否则切主题会把高亮与状态一起弄丢。
-> 另外 `setRacks()` 重建场景后也要调一次 `applyTheme()`——
-> `applyTheme()` 只在构造期被 `buildEnvironment()` 调过，新建的材质不会自动套主题。
+> ⚠️ `applyTheme()` 必须能**完整复原**受主题影响的每一层状态：灯光/地面/网格/框架/侧板/线框/面板凹槽/灯座/机身颜色，以及**活动机柜高亮**（`setActiveRack(this.activeRackId)`）和**遥测状态染色**（`setDeviceStatuses(this.lastStatuses)`）。因此 `setActiveRack()` 要记住 `activeRackId`、`setDeviceStatuses()` 要记住 `lastStatuses`，否则切主题会把高亮与状态一起弄丢。另外 `setRacks()` 重建场景后也要调一次 `applyTheme()`—— `applyTheme()` 只在构造期被 `buildEnvironment()` 调过，新建的材质不会自动套主题。
 
-> ⚠️ 亮色主题下视口内的浮层（元素面板 / 提示 / 图例）也要一起提亮
-> （`.rack3d-viewport.scene-light`），否则深色半透明浮层压在浅色场景上又脏又糊，
-> 深色文字（`--colour-text` 是浅色）在白色浮层上还会直接看不见。
+> ⚠️ 亮色主题下视口内的浮层（元素面板 / 提示 / 图例）也要一起提亮（`.rack3d-viewport.scene-light`），否则深色半透明浮层压在浅色场景上又脏又糊，深色文字（`--colour-text` 是浅色）在白色浮层上还会直接看不见。
 
 ### 三维内的二维数据卡片
 
 - 锚点：设备**顶部前缘**（`deviceAnchors`），每帧用 `Vector3.project(camera)` 投影成画布 CSS 像素。
-- 位置**在引擎侧夹取到视口内**，锚点上方空间不足时置 `flip = true`，卡片翻到设备下方。
-  否则靠近边缘的设备会把卡片顶出面板，被 `.rack3d-panel` 的 `overflow: hidden` 裁掉。
-- 内容：状态点 + 名称 + 机型/U 高/安装面/所属机柜 + 链路状态与数据质量徽标 + 绑定指标明细。
-  明细改为**行式布局**（左粗标签 / 右对齐数值），并附：
-  第一个数值指标的**进度条**（宽度 = 当前值 / 阈值满量程）、
-  第一个攒够 ≥2 个采样点的指标的 **SVG 折线图**（宽度 200 / 高 40）。
-- 折线数据来自遥测 store 的**环形缓冲** `history`（每资产每指标保留最近 48 点，
-  `HISTORY_LIMIT = 48`；数值指标在 `commitFrame` 时入队）。
+- 位置**在引擎侧夹取到视口内**，锚点上方空间不足时置 `flip = true`，卡片翻到设备下方。否则靠近边缘的设备会把卡片顶出面板，被 `.rack3d-panel` 的 `overflow: hidden` 裁掉。
+- 内容：状态点 + 名称 + 机型/U 高/安装面/所属机柜 + 链路状态与数据质量徽标 + 绑定指标明细。明细改为**行式布局**（左粗标签 / 右对齐数值），并附：第一个数值指标的**进度条**（宽度 = 当前值 / 阈值满量程）、第一个攒够 ≥2 个采样点的指标的 **SVG 折线图**（宽度 200 / 高 40）。
+- 折线数据来自遥测 store 的**环形缓冲** `history`（每资产每指标保留最近 48 点， `HISTORY_LIMIT = 48`；数值指标在 `commitFrame` 时入队）。
 - **未绑定的设备显示提示文案，绝不显示假数据。**
 - 组件侧用 `onFrame` 回调 + `>0.5px` 阈值过滤，避免每帧触发 Svelte 更新。
 
 ### 配色（与设计系统统一）
 
-面板边框 `--colour-border`、标题 `--colour-text`、关闭按钮 `--colour-text-muted`（悬停转
-`--colour-text`）、工具条按钮 `--button-bg`、选中态 `--colour-selection`。
-**不使用告警红** —— 红色只保留给「严重」状态与链路异常徽标，避免与状态语义混淆。
+面板边框 `--colour-border`、标题 `--colour-text`、关闭按钮 `--colour-text-muted`（悬停转 `--colour-text`）、工具条按钮 `--button-bg`、选中态 `--colour-selection`。 **不使用告警红** —— 红色只保留给「严重」状态与链路异常徽标，避免与状态语义混淆。
 
 ### 状态色
 
-| 状态 | 色值 |
-| --- | --- |
-| 正常 | `#3ddc84` |
-| 告警 | `#e0b341` |
-| 严重 | `#e05252` |
-| 离线 | `#6b7280` |
+| 状态   | 色值      |
+| ------ | --------- |
+| 正常   | `#3ddc84` |
+| 告警   | `#e0b341` |
+| 严重   | `#e05252` |
+| 离线   | `#6b7280` |
 | 未接入 | `#5a6478` |
 
 ---
@@ -733,7 +572,7 @@ Rack3D 代码集中在 4 个自有目录，上游冲突面仅限上表 6 处接�
 ### 实测结果
 
 | 场景 | 默认 | `?noStaticMerge=1` | `?noShellBatch=1` | `?noPlaceholderPool=1` |
-| --- | ---: | ---: | ---: | ---: |
+| --- | --: | --: | --: | --: |
 | 关门未选中 | 41 | 53 | 41 | 41 |
 | 开门未选中 | 151 | 163 | 360 | 151 |
 | 开门近景选中设备 | 136 | 147 | 316 | 136 |
@@ -765,7 +604,7 @@ Rack3D 代码集中在 4 个自有目录，上游冲突面仅限上表 6 处接�
 ### 实测结果
 
 | 指标 | 修复前 | 修复后 |
-| --- | ---: | ---: |
+| --- | --: | --: |
 | 选中 + 横移后最慢渲染帧 | 930.6ms | 33.0ms |
 | 横移触发的 `setRacks()` | 206.9ms | 2.2ms（快速路径） |
 | `hitTestRacks()` 中位 / 最大耗时 | — | 0.3ms / 2.1ms（30 次采样） |
@@ -1478,7 +1317,6 @@ selectionUnchanged = true
 - `_diag_round34` / `_diag_middle_pan` / `_diag_card_alpha` / `_diag_anim_stutter` 回归全绿。
 - `npx svelte-check --tsconfig ./tsconfig.json --output human`：0 errors / 0 warnings。
 
-
 ---
 
 ## 三十、三个「反复卡死」根因（第 45–51 轮）
@@ -1486,22 +1324,27 @@ selectionUnchanged = true
 现象：放入板卡坞就整柜冻结，选中整个柜子又恢复。
 
 ### 根因 1：销毁了 three 全局共享的 Sprite 几何
+
 `disposeRuntimes()` 按对象树收集几何并延迟释放，把 `THREE.Sprite` 的**模块级共享几何**一起 dispose 了，而新机柜的标签 Sprite 还在用它 → 每帧提交已销毁 buffer → `[Buffer] used in submit while destroyed` → 整条 command buffer 作废。
 
 修复：新增 `collectLiveResources()` / `pruneReleasable()` —— **释放前反查场景里仍被引用的几何/材质/纹理，命中就跳过**；`disposeRuntimes` 显式排除 `isSprite` 的几何。`health()` 暴露 `releaseGuardHits`。
 
 ### 根因 2：稳定 uuid 让新网格复用了旧网格的缓存绑定
+
 `stableInstancedUuid()` 让同机柜同桶的实例批跨重建复用同一个 uuid（为了命中 NodeBuilder 缓存）。但重建时新旧 InstancedMesh 同时存活，新网格按 uuid 复用了旧网格的**属性绑定** → `Instance range (first:0,count:216) requires a larger buffer (2592) than the bound buffer size (648)` → Invalid CommandBuffer。
 
 修复：uuid 改为**全局唯一**（前四段仍由桶 key 决定便于识别，末段为单调序号）。
 
 ### 根因 3：实例越界钳制只看 instanceMatrix
+
 新增 `instancedMeshes` 登记表 + `normalizeInstancedMesh()`（instanceColor 短则扩容、count 夹到所有实例属性容量的最小值），`guardInstancedMeshes()` 每帧出图前跑一遍。
 
 ### 聚焦正面朝向
+
 新增 `faceViewDirection(face)`；`focusDevice` / `focusRack` / `focusRackGroup` 统一正面取景（背面设备走背面），避免侧板/门板遮挡。
 
 ### 教训
+
 three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会把旧属性绑定带到新对象上**；**任何按对象树收集资源再 dispose 的逻辑都必须先反查活引用**。
 
 ---
@@ -1511,21 +1354,27 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 三个 bug 同一个根因家族：**增量克隆没有把「设备身份」和「材质所有权」一起克隆**。
 
 ### bug A：克隆的灯条目沿用模板卡的 deviceId
+
 `{ ...light, index, parent: clone }` 没改 `deviceId`。后果：灯被绑回模板卡（克隆卡一颗灯都没有）；模板卡拔出时所有克隆卡的灯一起消失；槽位账记到模板卡名下，删模板卡会连带置零克隆卡的灯。修复：克隆时显式 `deviceId: device.id`。
 
 ### bug B：克隆体与模板共用材质实例
+
 `Object3D.clone(true)` 只复制引用，拔一张克隆卡会让所有共用材质的卡一起渐隐。修复：`cloneMaterialsForDevice(clone)`（跳过 `sharedBatchCache` / `sharedPoolMaterial`；`Material.clone()` 会 JSON 化 userData 把 `THREE.Color` 压坏，必须浅拷贝覆盖回去）+ `collectCardFadeMaterials(clone)` 重建渐隐列表。
 
 ### bug C：图集只搬模板的第一个实例
+
 `atlas.instances.find(...)` → 模板有 2 个图集实例时克隆卡只拿到 1 个。修复：改 `filter()` 全量复制，`cellKey` 指向**新格子**。
 
 ### bug D：图集预留格子是 2×2 占位 canvas
+
 `packLabelAtlas()` 现场建 2×2 `spareCanvas` 给预留格子打包，160×240 的汇总文字画进去 = 2×2 糊块。修复：`packLabelAtlas` 接收外部 spare canvas（传 `CARD_LABEL_W × CARD_LABEL_H`）；预留数量不再跟实例容量绑定，改为按汇总标注数量折算 `clamp(ceil(n*0.5), 8, 48)` 并逐级减半重试；克隆改成**按模板 cellKey 分组**（静态标签直接共享模板格子，只有 summary 独占新格子）；归还格子改**引用计数**；汇总组用 `templateLabel.cell?.key` 识别而不是 `summary:${templateId}`；新增 `createLegacyLabelPlane()` 兜底（图集打不下时旧代码什么都不做，整柜文字直接消失）。
 
 ### bug E：池模式网线头载体退化成整张卡组
+
 `buildRack` 在 `lanPoolEnabled` 下建的 `cableGroup` **从来没有 `parent.add()`**，是游离 Object3D → 克隆时 `object: cable ?? clone` 把整张克隆卡当成网线头载体 → 板卡拔出动画改的 z 被 `updateLanPoolInstances()` 当成网线头位移 → 「拔卡误触发 LAN 拔出」。修复：克隆时按 buildRack 口径新建独立载体；状态按 `device.simLan` 而非模板。
 
 ### 教训
+
 **增量克隆必须显式改写所有身份字段（deviceId / cellKey）并给克隆体独立材质实例**；**复用资源必须连尺寸一起复用**；**每个「载体对象」都要显式新建，不能 `??` 退化成父对象**。
 
 ---
@@ -1533,17 +1382,19 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 ## 三十二、阶段 0：从零增量建模 + 灯池溢出扩容（第 54–56 轮）
 
 ### 先测量再动手
+
 给四条 reject 路径加计数器（`rejectStats` / `pathStats`），跑真实流程测分布：
 
-| 拒绝原因 | 次数 |
-|---|---|
-| `deviceDelta:no-template` | **7** |
-| `deviceDelta:no-free-slot` | 1 |
-| `buildDevice:atlas-full` | 1 |
+| 拒绝原因                   | 次数  |
+| -------------------------- | ----- |
+| `deviceDelta:no-template`  | **7** |
+| `deviceDelta:no-free-slot` | 1     |
+| `buildDevice:atlas-full`   | 1     |
 
 `no-template` 独占 7/9 的整柜重建，池扩容只值 1 次 —— 计划重心据此改为「从零增量建模」。
 
 ### A. 从零增量建模（`runtime.buildFromScratch`）
+
 钩子早就存在（`buildRack` 末尾 `= buildDevice`）但**从来没人调用**；直接调用也不对 —— `buildDevice` 只往 `lampPoolDescriptors` 等收集器 push，收尾阶段已消费过，增量 push **不产生任何渲染实例**。
 
 做法：记游标 → 调 `buildDevice` → 把新增描述符从共享收集器 splice 出来 → 为这一台设备建专属小池，标签走独立平面 → 收养进 `contentRoot` → 补 castShadow → 重建 `deviceSlots` / `poolFreeSlots` / `instancedMeshes` 登记。`tryApplyDeviceDelta` 的 `templates` 改为 `Map<string, RackSceneDevice | null>`。
@@ -1551,14 +1402,17 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 连带修的三个 bug：增量路径在 `labelAtlas` 为 null 时整个图集块被跳过（克隆从零建模的卡一个文字都没有）；槽位预算按 7 类扣但克隆只复制 5 类（报假的 `no-free-slot`，抽出 `copyableSlotLists()` 共用口径）；`pool-exhausted` 加池名便于定位。
 
 ### B. 灯池溢出扩容 + 收敛到 1 个池
+
 槽位用尽时**追加**一个同几何/同材质的溢出池，而不是替换现有 mesh（替换要迁移 6 处账本，漏一处就是悬空引用）。灯几何统一成单位盒（模块级共享 + `userData.sharedGlobal`），尺寸烘进实例矩阵 → 全柜所有灯共用一个几何一个材质，**灯池 15 → 1**（480/512）。
 
 修掉两个真 bug：重定向只申请 `count - free` 个槽位（目标池只够一部分，克隆到一半 `slot-alloc-failed`）；溢出池 uuid 撞车（种子只有 `runtime.id|mesh.uuid`，实测 4 个池撞成同一个）。`allocatePoolSlot` 由 `pop()` 改 `shift()`（收尾按 `[count..capacity)` 重算空闲列表，只有从低往高分配时口径才对）。
 
 ### 量化
+
 `scopedRebuild` 9 → 1，`deviceDelta` 6 → 14，`no-template` 7 → 0，`no-free-slot` 1 → 0。拖入 6 种型号从 24–88ms 降到 3–14ms。
 
 ### 教训
+
 **先量化失败原因分布，再决定优化什么**（原以为池扩容是重点，实测方向完全错了）；**「钩子存在」不等于「路径可用」**。
 
 ---
@@ -1566,6 +1420,7 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 ## 三十三、阶段 1：消灭逐设备材质（第 57–60 轮）
 
 ### 第一步：增量路径也跑 detail 合批（第 57 轮）
+
 `_probe-detailbatch` 实测**共享 detail 批数量 = 0** —— 增量路径压根没跑合批，不是规则拒绝。一张 16ch 卡 14 个 mesh 里 11 个本可合批。
 
 抽出 `detailBatchEligibility()` 让整柜与增量共用准入规则；新增 `createDetailBatch()` / `ensureDetailBatchCapacity()` / `appendDeviceDetailBatches()`；增量预检支持溢出扩容 + `batchRedirect` 映射（实例记录必须写进**重定向后的批**）。修了一个矩阵刷新顺序 bug：`updateMatrixWorld` 只用父节点**当前**的 matrixWorld，必须先刷批父节点整条链再刷设备组。
@@ -1575,6 +1430,7 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 结果：板卡 mesh/材质 14/10 → **3/3**，坞 mesh 97 → **0**（97 个 detail 槽位），共享批 0 → 21，整卡渐隐材质数 10 → 3。
 
 ### 第二步：deviceShell 进实例批（第 58 轮）
+
 初版在 `body` 刚创建时就摘掉，**错的** —— 板卡会把它重新挂进 `cardGroup` 并换材质，HD 单元会挪进 `unitGroup`。最终方案：**buildDevice 全部跑完之后**再摘，原地留一个轮廓代理当变换载体（单位盒几何 + 全场景共享 `shellProxyMaterial` + `raycast = () => {}`），登记进 `deviceMeshes` / `deviceModelGroups`，所有快速路径照旧移动它。
 
 `shellBatch` → `shellBatches[]`（槽位用尽追加溢出批，`shellBatchSeq` 保证 uuid 唯一）。逐实例属性：`instanceColor` / `shellAlpha` / `shellEmissive`。`instancedDeviceIds` 必须**按下标对齐**（拾取按 `instanceId` 反查）。主体批材质**始终** `transparent = true`。
@@ -1582,15 +1438,17 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 顺手修掉一个既有崩溃：`cloneMaterialsForDevice()` 把标签平面（`MeshBasicMaterial`，没有 `emissive`）也塞进 `deviceMaterials`，`setDeviceStatuses()` 在 `material.emissive.set(...)` 上抛异常，遥测每 3s 打断一次整条状态染色链路。
 
 ### 第三步：增量标签进图集（第 59 轮）
+
 `LabelAtlasRuntime` 加货架式装箱游标；`LABEL_ATLAS_MIN_CAPACITY = 256` / `LAZY_SIZE = 2048` / `MAX_SIZE = 4096`；新增 `tryAllocAtlasCell` / `growLabelAtlas` / `allocAtlasCell` / `appendAtlasLabel` / `ensureLabelAtlas`（空柜不建图集，第一张卡按需创建）。
 
 同时修掉 3 个既有 tsc 报错（现在 tsc 0 error）。⚠️ 补 `RackRuntime.rackHeightM` 之后，`updateSharedDetailInstances` 的**越界守卫从死代码变成真的生效**，所以同时加了 `detailOutOfRackCount` 并在 `debugProbe` 暴露；用完整 HD 模板验证 357 个实例 guard 命中 0。
 
 踩到的 5 个坑：局部变量 `texture` 遮蔽了 TSL 的 `texture()` 函数；`growLabelAtlas` 边排边改 cell 坐标留下半改状态（改成先试排到 `placement[]`，全放得下才提交）；`allocAtlasCell` 只扩容一次（1307px 高的灯标签在 512²/1024² 都放不下，误判图集满，改成最多 6 次逐级翻倍）；扩容后整批文字不可见（只换了 `colorNode`，`opacityNode` 还采样旧纹理的 `.a`）；按需分配的格子没有像素（`tryAllocAtlasCell` 成功后必须立刻 `paintLabelAtlasCell`）。
 
-**「最左卡片文字重影」= 探针自己的 bug。** 3D 侧的列号来自 `slot.position.col`，而探针把所有卡都传 `slotId = "slot-1"` → 全部映射到 col 0 叠在一起。真实 UI 的 `slotId` 和 `position` 来自 `resolveDropAction` 的同一个槽位，**没有真实 bug**。修法：探针改成 `placeInContainer(rack, slug, dock, \`slot-${col+1}\`, col)`，并给 `_probe-labelatlas.mjs` 加 `overlaps` 回归守卫。
+**「最左卡片文字重影」= 探针自己的 bug。** 3D 侧的列号来自 `slot.position.col`，而探针把所有卡都传 `slotId = "slot-1"` → 全部映射到 col 0 叠在一起。真实 UI 的 `slotId` 和 `position` 来自 `resolveDropAction` 的同一个槽位，**没有真实 bug**。修法：探针改成 `placeInContainer(rack, slug, dock, \`slot-${col+1}\`, col)`，并给 `_probe-labelatlas.mjs`加`overlaps` 回归守卫。
 
 ### 第四步：静态标签按内容签名共享格子（第 60 轮）
+
 全新放置的卡不共享静态格子（key 是 `lights:${device.id}`），每张新卡独占一个 164×1307 的灯标签格子（≈214k px），一柜 36 张卡就能把 4096² 顶满。克隆路径早就会共享模板格子，只有新放的不共享。
 
 改法：key 改成**内容签名** `lights|${canvas.width}x${canvas.height}|${rows}|${JSON.stringify(lightLabels)}` / `port|${canvas.width}x${canvas.height}|${portLabel}`；汇总标注保持 `summary:${device.id}`（随灯态重绘，必须独占）。`allocAtlasCell` 命中已有 key 直接复用并从 `freeCells` 摘出。新增 **`takeFreeAtlasCell(atlas, newKey)`**：取空闲格子时把格子从旧 key 摘掉改挂新 key 并同步 `cell.key` —— **这是本轮最关键的配套改动**，旧代码 `freeCells.pop()` 之后不删旧 key，以前 key 都是 device.id（不会重访）所以无害，改成内容签名后同内容的新卡会认领到已被汇总标注改写过的格子。`buildLabelAtlas` 打包前按 key 去重（`packed.cells.forEach` 的下标必须跟 `uniqueDescriptors` 对齐）。
@@ -1598,6 +1456,7 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 实测：灯标签 **6 格 / 18 实例**、网口 **2 格 / 4 实例**；3 张网络卡只占 6 个格子（旧实现要 12 个）。`_probe-cardcopy` 整卡渐隐材质数降到 **0**。
 
 ### 阶段 1 账本结论
+
 `cloneMaterialsForDevice` / `deviceMaterials` **仍不能删**：4096² 满了之后的独立平面回退路径（以及 `?noLabelAtlas=1`）还需要它。内容签名共享之后 4096² 基本不可达，但回退路径本身保留。
 
 ---
@@ -1605,13 +1464,16 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 ## 三十四、板卡插拔动画：部件不跟着淡出（第 61 轮）
 
 ### 四个真 bug
+
 1. **共享 detail 批材质被复位成 `transparent = false`** —— `applyRackOpacity` 的 `applyDeviceOpacity` 在「未选中他柜 / 非 xray」时调 `setMaterialOpacityState(material, false, 1, true)`。**three/webgpu 下 `material.transparent = false` 会让 `opacityNode` 完全失效**，`batchAlpha`（PCB / 芯片 / 电容 / 连接器 / 螺丝）全部恒为不透明。修复：给共享 detail 批材质加「始终 `transparent = true`」守卫。
 2. **网线头不跟随整卡渐隐** —— `updateLanPoolInstances` 的 alpha 只看网线自己的插拔进度。修复：`Math.min(Math.max(0, 1 - sim.progress), cardFade)`。
 3. **灯池根本没有逐实例 alpha** —— `sharedLampInstancedMaterial` 是 `MeshBasicMaterial`，没有 `opacityNode`。换成 `MeshBasicNodeMaterial` + `opacityNode = attribute("lampAlpha")`；新增 `createLampPoolGeometry(capacity)`：**每个池克隆一份单位盒**并挂自己的 `lampAlpha`（实例属性只能挂 geometry，共用单位盒会让所有池绑到同一份 alpha 缓冲）；克隆体的 `userData` 必须换掉（`clone()` 只复制引用，沿用 `sharedGlobal` 会让这份几何永远不被 dispose）；`getLampPoolOverflow` 的池等价判断从比几何改成只比材质（否则永远匹配不上、池数量线性膨胀）。
 4. **插座池（`?socketPool=1`）没有逐实例 alpha** —— 新增 `getSocketPoolMaterial` + `socketAlpha`，不再 push 进 `detailMaterials`（那里会被复位），改由「始终 transparent」守卫接管。
 
 ### 【重要】被证伪的结论：「动画中主体面板停止渲染」
+
 前几轮一直怀疑「被拔出卡的主体实例（深色前面板）在动画中不渲染」，**这是假象**：
+
 1. 旧截图全部拍在动画**最末尾**（`p.evaluate` + 截图不是原子的，dump 读到的 alpha 与截图时的 alpha 差 0.2~0.4），面板早已淡到看不见；
 2. 面板正确淡出后露出了后面的**绿色 PCB**（33 层 detail 叠 alpha，`1-(1-a)^n` 累积），被误读成「面板消失」。
 
@@ -1626,6 +1488,7 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 现象：第 61 轮修复后 RJ45 口只剩插座和金色针脚，网线水晶头消失。
 
 ### 根因：透明通道绘制顺序
+
 - 网线头池材质是 `transparent: true` + **`depthWrite: false`**（拔线时要能透出后面的插座）。
 - **所有实例化网格的世界位置都是 `[0,0,0]`** → 投影 z 完全相同 → three.js 的透明排序 `reversePainterSortStable` 退化成**按 `id` 升序**绘制。
 - 网线头池建得早（id 358–360），增量路径后建的 detail 批（367–377）与主体批（378）**后画**；网线头没写深度 → 后画的插座/面板直接把它盖掉。
@@ -1633,15 +1496,19 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 **第 61 轮是引信**：把 detail 批材质改成始终 `transparent = true` 之后，它们从 opaque 通道挪进了 transparent 通道。以前 detail 批走不透明通道一定先画完，网线头永远在最上面。
 
 ### 修法
+
 新增 `LAN_POOL_RENDER_ORDER = 2`，两处建池点（全量 / 增量）都设 `mesh.renderOrder`。**没有**改用 `depthWrite: true` —— 那会让淡出中的网线头在后面挖出一个洞（后画的插座被深度测试拒掉）。排到最后画才能正常混合在已画好的插座/面板之上。文字图集是 1，网线头是 2。
 
 ### 新增常驻守卫 `tools/_ab-renderorder.mjs`
+
 口径：任何 `transparent && !depthWrite` 的实例化网格，`renderOrder` 必须 >= 1；且网线头池的 renderOrder 必须 > 文字图集。默认与 `?socketPool=1` 两种模式都 **失败 0**。
 
 ### 教训（写进方法论）
+
 「把材质从 opaque 改成 transparent」**不是局部改动** —— 它会把物体挪进另一个渲染通道，绘制顺序从「不透明物体先画」变成「按 renderOrder / z / id 排序」。凡是 `depthWrite: false` 的透明物体都必须显式给 `renderOrder`。排查这类问题的第一步应该是 dump `renderOrder / id / world position / transparent / depthWrite` 这张表。
 
 ### 顺带：消除 3 条 TSL normal 警告
+
 新增 `ensureNormalAttribute(geometry)` 给无光照材质的几何补零法线 —— `EdgesGeometry` / `GridHelper` / Sprite 的几何只有 position（+uv / color），而 three/webgpu 的节点图在顶点阶段仍会引用 `normal`。实测正好 3 条：线框材质、机柜标签 Sprite、地面网格。
 
 ---
@@ -1649,16 +1516,19 @@ three/webgpu 下：**任何「跨重建复用 uuid / 缓存键」的优化都会
 ## 三十六、测试卫生收尾（A1–A3）
 
 ### A1：5 个确定性单测失败
+
 - `starter-templates` ×3 —— `static/templates/` 新增 `hd-demo.rackula.yaml`，`TEMPLATE_FILES` 变 4 项而测试写死 3 项。改为从 `TEMPLATE_FILES` 派生（与该文件第二个 describe 块「Reuses the source-of-truth manifest」的既定意图一致）。
 - `buildTime` ×1 —— `formatFullTimestamp` 走 `toLocaleString(undefined, …)`（本地时区），`new Date("2025-12-30T17:15:00Z")` 在 UTC+8 渲染成 12月31日。改用本地分量构造 `new Date(2025, 11, 30, 17, 15)`，任何时区下断言都稳定。
 - `layout-rack-actions` ×1 —— `withCopySuffix()` 已按要求把「`… (Copy)`」改成紧凑数字后缀，测试没跟着改。
 - 新建 `default-names.test.ts`：`withCopySuffix` / `copySuffix` 原本零覆盖。
 
 ### A2：4 个并行负载下的失败
+
 - `verb-bar-overlay` ×1 —— **不是并行污染，是过期测试**。flip 动词是前一轮有意从 `DEVICE_VERB_IDS` 移除的（入口改到 2D 右键菜单 `Rack.svelte:705` 的 `ctxMenu.handleFlip`），`verb-bars.test.ts` 已有断言。改为「duplicate 动词接线」+「浮动条不再提供 flip 动词」两条用例。
 - `palette-empty-search-actions` ×2 —— **10s `testTimeout` 超时**。根因不是测试写错：完整设备库挂载 **430 行 DOM / 44 个分区**，jsdom 下首次 render 3.7s、点 Clear 重渲染 3.0s，全量并行负载下越过 10s。按仓库既有惯例（`command-palette-focus.test.ts`）加 `PALETTE_RENDER_TIMEOUT = 60000`。
 
 ### A3：3 条 TSL normal 警告
+
 见第三十五节末尾。
 
 ---
@@ -1686,13 +1556,11 @@ A3 为了消掉 3 条 TSL normal 警告，给无光照材质的几何（`EdgesGe
 旧实现让板卡沿用通用设备的「`deviceHeight * 0.94` + 底部对齐」，于是板卡整体偏下、顶部留一条空。新实现：
 
 ```ts
-const BAY_FRAME_T = 0.008;  // HD 板卡坞 open frame 顶/底/侧板厚度
+const BAY_FRAME_T = 0.008; // HD 板卡坞 open frame 顶/底/侧板厚度
 const boxHeight = isCard
   ? Math.max(0.02, deviceHeight - BAY_FRAME_T * 2)
   : deviceHeight * 0.94;
-const yCenter = isCard
-  ? yBottom + deviceHeight / 2
-  : yBottom + boxHeight / 2;
+const yCenter = isCard ? yBottom + deviceHeight / 2 : yBottom + boxHeight / 2;
 ```
 
 实测板卡 y 从 `[1.8135, 2.1489]`（底部对齐 + 顶部 6% 空隙）→ `[1.8215, 2.1623]`（上下各让出 8mm 框板厚度、垂直居中）。坞框构建里的 `const t = 0.008` 改成 `BAY_FRAME_T` 保持同源。
@@ -1716,7 +1584,7 @@ const yCenter = isCard
 ### 前置测量（`tools/_probe-ledger.mjs`）
 
 | 模式 | 账本非空条目 | 其它 |
-|---|---|---|
+| --- | --- | --- |
 | 默认 | 1（仅板卡坞的 0.0001 占位盒），板卡全为 0 | labelMaterials=1、图集 2048/9 格、独立标签平面 0 |
 | `?noLabelAtlas=1` | 1（同上） | labelMaterials=8、独立标签平面 **10**、图集=null |
 | `?noShellBatch=1` | **5/5 全非空**，克隆卡 8 个材质 | shellBatches=0 |
@@ -1862,8 +1730,7 @@ const yCenter = isCard
 
 ### 测量（`tools/_probe-firstbuild-perf.mjs`）
 
-4 台 HD 柜设备库 + 0 机柜起步，走真实链路（命令面板建柜 → `placeDevice` → `placeInContainer`）。
-同时采 rAF 帧间隔、`PerformanceObserver('longtask')`、关键函数耗时、CDP CPU profile。
+4 台 HD 柜设备库 + 0 机柜起步，走真实链路（命令面板建柜 → `placeDevice` → `placeInContainer`）。同时采 rAF 帧间隔、`PerformanceObserver('longtask')`、关键函数耗时、CDP CPU profile。
 
 | 步骤 | 主线程长任务 | 最大帧间隔 | `setRacks` | 备注 |
 | --- | --- | --- | --- | --- |
@@ -1874,40 +1741,29 @@ const yCenter = isCard
 
 ### 结论
 
-**卡顿不在 3D 的场景构建里**（`setRacks` 只占 12~21ms），而在**每种新材质配置第一次被使用时**
-three 要现场建 TSL 节点图（同步）+ 建 WebGPU 管线。CPU profile 里 JS 自耗时最大项是
-three 的 `build` / `addNode` / `getNodeChildren` / `addSequentialNode`（合计约 140ms），
-其余全是 `(program)` 原生时间。同类型放第二个长任务直接归零 —— 节点图与管线都进了 three 的缓存。
+**卡顿不在 3D 的场景构建里**（`setRacks` 只占 12~21ms），而在**每种新材质配置第一次被使用时** three 要现场建 TSL 节点图（同步）+ 建 WebGPU 管线。CPU profile 里 JS 自耗时最大项是 three 的 `build` / `addNode` / `getNodeChildren` / `addSequentialNode`（合计约 140ms），其余全是 `(program)` 原生时间。同类型放第二个长任务直接归零 —— 节点图与管线都进了 three 的缓存。
 
-① 建柜的 1231ms 长任务另有一大半是 2D 首次挂载（`{#if hasRacks}` 首次渲染 `RackCanvasView`、
-panzoom 控制器、命令面板评分与 i18n `isSkipped` 81ms、`scrollIntoView` 141ms），
-这部分是一次性成本，且与 3D 无关。
+① 建柜的 1231ms 长任务另有一大半是 2D 首次挂载（`{#if hasRacks}` 首次渲染 `RackCanvasView`、panzoom 控制器、命令面板评分与 i18n `isSkipped` 81ms、`scrollIntoView` 141ms），这部分是一次性成本，且与 3D 无关。
 
 ### 试过但撤回：动作时异步预热
 
 给「从零建模的新设备」补一次 `compileAsync`（`warmContentDirty` 账本）—— **实测无收益，已撤回**：
 
-| 步骤 | 改前长任务 | 改后长任务 | 改前/改后最大帧间隔 |
-| --- | --- | --- | --- |
-| ② 放导轨 | 322ms | 338ms | 700ms / 700ms |
-| ③ 放空开 | 324ms | **618ms** | 733ms / 733ms |
+| 步骤     | 改前长任务 | 改后长任务 | 改前/改后最大帧间隔 |
+| -------- | ---------- | ---------- | ------------------- |
+| ② 放导轨 | 322ms      | 338ms      | 700ms / 700ms       |
+| ③ 放空开 | 324ms      | **618ms**  | 733ms / 733ms       |
 
-原因：TSL 节点图构建是**同步**的（`compileAsync` 同步段实测 85~116ms），`compileAsync` 只能把
-GPU 侧那 300~400ms 挪走；而 `renderPaused` 又把 3D 视窗冻结了同样长的时间 —— 页面冻结没变短，
-3D 停顿也没变短，反而多编译了一遍。
+原因：TSL 节点图构建是**同步**的（`compileAsync` 同步段实测 85~~116ms），`compileAsync` 只能把 GPU 侧那 300~~400ms 挪走；而 `renderPaused` 又把 3D 视窗冻结了同样长的时间 —— 页面冻结没变短，3D 停顿也没变短，反而多编译了一遍。
 
 ### 唯一有效的方向：空闲期 / 预测式预热
 
 动作时无论如何优化不掉（同步部分不可异步化），只有**把编译提前到用户操作之前**才行：
 
-- **空闲期预热设备库**：场景静置后分片为设备库里每种类型建一个临时设备并 `compileAsync`，
-  编完即销毁。代价约 `类型数 × 0.7s` 的后台时间（HD 库约 30 种 ≈ 20s，完整 84 种库 ≈ 60s）。
-- **预测式预热**：用户在设备库**选中 / 悬停**某类型时就开始编译它，代价落在「选类型」这个
-  更轻的动作上，而不是「放置」。
+- **空闲期预热设备库**：场景静置后分片为设备库里每种类型建一个临时设备并 `compileAsync`，编完即销毁。代价约 `类型数 × 0.7s` 的后台时间（HD 库约 30 种 ≈ 20s，完整 84 种库 ≈ 60s）。
+- **预测式预热**：用户在设备库**选中 / 悬停**某类型时就开始编译它，代价落在「选类型」这个更轻的动作上，而不是「放置」。
 
-两者都需要 viewer 把 `device_types` 映射成 `RackSceneDevice` 模板交给场景，目前场景只认
-已放置的设备（`toSceneDevices(rack)`），所以要先加一条 `prewarmDeviceTypes()` 通道。
-**未做** —— 代价与收益需要先和用户确认。
+两者都需要 viewer 把 `device_types` 映射成 `RackSceneDevice` 模板交给场景，目前场景只认已放置的设备（`toSceneDevices(rack)`），所以要先加一条 `prewarmDeviceTypes()` 通道。 **未做** —— 代价与收益需要先和用户确认。
 
 ---
 
@@ -1917,85 +1773,77 @@ GPU 侧那 300~400ms 挪走；而 `renderPaused` 又把 3D 视窗冻结了同样
 
 按用户要求「3D 视窗初次加载时预编译 板卡坞 / 板卡 / 导轨架 / 导轨器件」实现了完整链路：
 
-- `rack-scene.ts`：`prewarmRack` / `prewarmRuntime` / `prewarmDone` 字段 + `setPrewarmRack()`
-  公开方法；`warmPipelines()` 追加一批；编译完只 `visible = false`、**不 dispose**
-  （`Pipelines` 按 `usedTimes` 引用计数，归零会 `_releasePipeline()` 把管线销毁）；
-  `dispose()` 里回收。
-- `Rack3DViewer.svelte`：`buildPrewarmRack()` 合成一台不进入布局的机柜，覆盖 14 种
-  （板卡坞 1 / 板卡 6 / 导轨架 2 / 导轨器件 5）。类型表用 **starter 库 ∪ 布局库** ——
-  内置 HD 类型是运行时常量，不在 `layout.device_types` 里（`createLayout()` 注释写明），
-  空白场景下布局库是空的，只查布局一个都挑不出来。
+- `rack-scene.ts`：`prewarmRack` / `prewarmRuntime` / `prewarmDone` 字段 + `setPrewarmRack()` 公开方法；`warmPipelines()` 追加一批；编译完只 `visible = false`、**不 dispose** （`Pipelines` 按 `usedTimes` 引用计数，归零会 `_releasePipeline()` 把管线销毁）； `dispose()` 里回收。
+- `Rack3DViewer.svelte`：`buildPrewarmRack()` 合成一台不进入布局的机柜，覆盖 14 种（板卡坞 1 / 板卡 6 / 导轨架 2 / 导轨器件 5）。类型表用 **starter 库 ∪ 布局库** ——内置 HD 类型是运行时常量，不在 `layout.device_types` 里（`createLayout()` 注释写明），空白场景下布局库是空的，只查布局一个都挑不出来。
 
 ### 结果：一条都没命中
 
 实验组（预编译）与对照组（`?noPrewarm=1`）**每一步新建的管线数完全相同**：
 
-| 步骤 | 实验组 | 对照组 |
-| --- | --- | --- |
-| ② 导轨架 | 4 | 4 |
-| ③ 空开 | 8 | 8 |
-| ⑤ 板卡坞 | 17 | 17 |
-| ⑥ 板卡 | 12 | 12 |
-| ⑦ 同型第二张卡 | 0 | 0 |
+| 步骤           | 实验组 | 对照组 |
+| -------------- | ------ | ------ |
+| ② 导轨架       | 4      | 4      |
+| ③ 空开         | 8      | 8      |
+| ⑤ 板卡坞       | 17     | 17     |
+| ⑥ 板卡         | 12     | 12     |
+| ⑦ 同型第二张卡 | 0      | 0      |
 
 ### 根因
 
 three r180 的 `InstanceNode.setup()`（`nodes/accessors/InstanceNode.js`）有一条硬分叉：
 
 ```js
-if ( count <= 1000 ) {
-    instanceMatrixNode = buffer( instanceMatrix.array, 'mat4', Math.max( count, 1 ) ).element( instanceIndex );
+if (count <= 1000) {
+  instanceMatrixNode = buffer(
+    instanceMatrix.array,
+    "mat4",
+    Math.max(count, 1),
+  ).element(instanceIndex);
 } else {
-    // 走 vertex attribute，名字固定
+  // 走 vertex attribute，名字固定
 }
 ```
 
-`count <= 1000` 时实例矩阵进 **uniform buffer**，WGSL 里写成
-`struct NodeBuffer_<自增 id>Struct { value : array<mat4x4<f32>, N> }` —— buffer 的自增 id 和
-数组长度（= 批次容量）都烤进 code。而 `Pipelines` 的 `programs` 缓存按 **code 字符串**寻址：
+`count <= 1000` 时实例矩阵进 **uniform buffer**，WGSL 里写成 `struct NodeBuffer_<自增 id>Struct { value : array<mat4x4<f32>, N> }` —— buffer 的自增 id 和数组长度（= 批次容量）都烤进 code。而 `Pipelines` 的 `programs` 缓存按 **code 字符串**寻址：
 
 ```js
-let stageVertex = this.programs.vertex.get( nodeBuilderState.vertexShader );
+let stageVertex = this.programs.vertex.get(nodeBuilderState.vertexShader);
 // 找不到就 new ProgrammableStage(...) → 新 id
-const cacheKey = stageVertex.id + ',' + stageFragment.id + ',' + backend.getRenderCacheKey( renderObject );
+const cacheKey =
+  stageVertex.id +
+  "," +
+  stageFragment.id +
+  "," +
+  backend.getRenderCacheKey(renderObject);
 ```
 
-于是**每个新建批次的 shader code 都独一无二** → stage id 不同 → 管线 cacheKey 永不相同。
-预编译批与真实放置批是两个不同的 builder 上下文，code 必然不同（实测差异包括
-`nodeUniform7` vs `nodeUniform9`、`@binding(0)` vs `@binding(1)`），所以预编译白编译。
+于是**每个新建批次的 shader code 都独一无二** → stage id 不同 → 管线 cacheKey 永不相同。预编译批与真实放置批是两个不同的 builder 上下文，code 必然不同（实测差异包括 `nodeUniform7` vs `nodeUniform9`、`@binding(0)` vs `@binding(1)`），所以预编译白编译。
 
-结论：**任何「另建一批再预编译」的做法在当前架构下都不可能命中**，只有复用同一个
-`InstancedMesh` / `NodeBuffer` 实例才行（⑦ 同型第二张卡 0 新建，就是复用了同一批次）。
+结论：**任何「另建一批再预编译」的做法在当前架构下都不可能命中**，只有复用同一个 `InstancedMesh` / `NodeBuffer` 实例才行（⑦ 同型第二张卡 0 新建，就是复用了同一批次）。
 
 ### 真正的修复：把批次容量抬过 1000
 
-`rack-scene.ts` 新增 `INSTANCE_ATTR_MIN_CAPACITY = 1024`，`poolCapacity()` 取
-`max(1024, 按需容量)`。实例矩阵改走 vertex attribute，code 里只剩固定的 attribute 布局。
+`rack-scene.ts` 新增 `INSTANCE_ATTR_MIN_CAPACITY = 1024`，`poolCapacity()` 取 `max(1024, 按需容量)`。实例矩阵改走 vertex attribute，code 里只剩固定的 attribute 布局。
 
-| 步骤 | 改前新建管线 | 改后新建管线 |
-| --- | --- | --- |
-| ② 导轨架 | 4 | **1** |
-| ③ 空开 | 8 | **1** |
-| ⑤ 板卡坞 | 17 | **1** |
-| ⑥ 板卡 | 12 | **5** |
-| 场景结束时 caches | 78 | **39** |
+| 步骤              | 改前新建管线 | 改后新建管线 |
+| ----------------- | ------------ | ------------ |
+| ② 导轨架          | 4            | **1**        |
+| ③ 空开            | 8            | **1**        |
+| ⑤ 板卡坞          | 17           | **1**        |
+| ⑥ 板卡            | 12           | **5**        |
+| 场景结束时 caches | 78           | **39**       |
 
-代价：每批 64KB 实例矩阵缓冲（1024 × 16 × 4B）。实测 26 个批次共 1.63MB
-（旧路径 0.19MB），`mesh.count` 只覆盖在用槽位，不参与绘制。渲染结果与旧路径逐像素一致
-（`tools/_probe-attrshot.mjs` 两组截图对比），`detailOutOfRackCount = 0`，控制台无错误。
+代价：每批 64KB 实例矩阵缓冲（1024 × 16 × 4B）。实测 26 个批次共 1.63MB（旧路径 0.19MB），`mesh.count` 只覆盖在用槽位，不参与绘制。渲染结果与旧路径逐像素一致（`tools/_probe-attrshot.mjs` 两组截图对比），`detailOutOfRackCount = 0`，控制台无错误。
 
 `?instUbo=1` 保留旧行为作对照。
 
 ### 预编译的处置
 
-**默认关闭**，用 `?prewarm=1` 打开：它零命中，还让首屏多花约 750ms。
-代码与开关保留，等哪天预编译批能与真实批共用同一个 builder 上下文（例如全局批次池）
-再默认打开。
+**默认关闭**，用 `?prewarm=1` 打开：它零命中，还让首屏多花约 750ms。代码与开关保留，等哪天预编译批能与真实批共用同一个 builder 上下文（例如全局批次池）再默认打开。
 
 ### 探针
 
-- `tools/_probe-prewarm.mjs`：首屏预编译验收 + 首次放置卡顿（`PREWARM=0` 跑对照组，
-  `QUERY=` 可覆盖 URL 参数）。
+- `tools/_probe-prewarm.mjs`：首屏预编译验收 + 首次放置卡顿（`PREWARM=0` 跑对照组， `QUERY=` 可覆盖 URL 参数）。
 - `tools/_probe-attrshot.mjs`：容量改动后的渲染正确性截图（`TAG=` / `QUERY=`）。
 
 ---
@@ -2013,16 +1861,11 @@ const cacheKey = stageVertex.id + ',' + stageFragment.id + ',' + backend.getRend
 
 新建的柜缺 `width_mm` / `height_mm` / 双开门，3D 里柜宽、U 单位高度（2200/74 ≈ 29.73mm）和门都不一样。
 
-**修复**：`src/lib/types/constants.ts` 新增 `HD_RACK_DEFAULTS`（74 / 815 / 2200 / 753 / double）作为单一真相源，
-`createDefaultRack`（`form_factor === "hd"` 时展开）与 `EditPanelRack.handleFormFactorChange` 共用。
-`createDefaultRack` 里 `height_mm` 只在 `height === 74` 时写 —— 它与 height 共同决定单位高度，
-调用方传别的 U 数时硬套 2200 会算错。
+**修复**：`src/lib/types/constants.ts` 新增 `HD_RACK_DEFAULTS`（74 / 815 / 2200 / 753 / double）作为单一真相源， `createDefaultRack`（`form_factor === "hd"` 时展开）与 `EditPanelRack.handleFormFactorChange` 共用。 `createDefaultRack` 里 `height_mm` 只在 `height === 74` 时写 —— 它与 height 共同决定单位高度，调用方传别的 U 数时硬套 2200 会算错。
 
 ### 问题 2：切换单门 / 双门，3D 无反应
 
-引擎侧 `deviceShapeKey()` 是认 `doorType` 的（变了就整柜重建），但 viewer 的
-`layoutSignature` **没有把 `door_type` 放进签名** → 改门压根不触发 `rebuild()`。
-`width_mm` / `height_mm` 同样缺失（它们决定柜宽与单位高度，却不在 `height` / `width` 里）。
+引擎侧 `deviceShapeKey()` 是认 `doorType` 的（变了就整柜重建），但 viewer 的 `layoutSignature` **没有把 `door_type` 放进签名** → 改门压根不触发 `rebuild()`。 `width_mm` / `height_mm` 同样缺失（它们决定柜宽与单位高度，却不在 `height` / `width` 里）。
 
 **修复**：`layoutSignature` 补上 `width_mm` / `height_mm` / `door_type`。
 
@@ -2030,8 +1873,7 @@ const cacheKey = stageVertex.id + ',' + stageFragment.id + ',' + backend.getRend
 
 ### 补单开门建模（已实现）
 
-`buildRackDoors()` 原来开头就是 `if (rack.doorType !== "double") return doors;` —— 引擎只实现了
-双开门建模，「单开门」在 3D 里表现为**没有门**。
+`buildRackDoors()` 原来开头就是 `if (rack.doorType !== "double") return doors;` —— 引擎只实现了双开门建模，「单开门」在 3D 里表现为**没有门**。
 
 现在 `single` / `double` 都建模，只有 `undefined`（老布局 / 未设置）不画门：
 
@@ -2041,26 +1883,19 @@ const signs: readonly (1 | -1)[] = single ? [1] : [-1, 1];
 const leafW = single ? widthM : widthM / 2;
 ```
 
-单开门 = 整幅一扇、铰链在右侧（+X）、把手落在对侧；其余零件（把手 / 百叶 / 散热孔）都按
-门扇自身尺寸比例摆放，两种门共用同一套建模代码。开门动画、拾取、`restoreDoors()`、
-`openRackDoors()` / `closeRackDoors()` 全部是遍历 `runtime.doors`，与门扇数量无关，无需改动。
+单开门 = 整幅一扇、铰链在右侧（+X）、把手落在对侧；其余零件（把手 / 百叶 / 散热孔）都按门扇自身尺寸比例摆放，两种门共用同一套建模代码。开门动画、拾取、`restoreDoors()`、 `openRackDoors()` / `closeRackDoors()` 全部是遍历 `runtime.doors`，与门扇数量无关，无需改动。
 
-实测：单开门 3D 门数 2（前后各一扇）、双开门 4；关闭态门扇完整遮住柜体，把手在左、
-百叶居中、底部两排散热孔；打开态绕右铰链向外开、柜内可见。
+实测：单开门 3D 门数 2（前后各一扇）、双开门 4；关闭态门扇完整遮住柜体，把手在左、百叶居中、底部两排散热孔；打开态绕右铰链向外开、柜内可见。
 
 ### 顺带修：无门机柜的柜内被整组隐藏
 
-`areRackDoorsClosed()` 只看 `doorState`，没有记录时直接当「关着」→ 柜内整组隐藏。
-`door_type` 为 undefined 的机柜（老布局 / 手动清空）因此**永远看不到柜内**——之前
-「无门机柜截图里柜内是空的」就是这个原因，不是布局注入问题。
+`areRackDoorsClosed()` 只看 `doorState`，没有记录时直接当「关着」→ 柜内整组隐藏。 `door_type` 为 undefined 的机柜（老布局 / 手动清空）因此**永远看不到柜内**——之前「无门机柜截图里柜内是空的」就是这个原因，不是布局注入问题。
 
 现在先判 `runtime.doors.length === 0`：没有门就没有东西挡着，柜内照常显示。
 
 ### 文案
 
-`dict.zh-CN.ts` 补 4 条：`HD cabinet` → HD 机柜、`Door type` → 门类型、
-`Single door` → 单开门、`Double door` → 双开门。
-（选项带显式 `value`，不会被 translator 的「无 value 的 option 不翻译」规则跳过。）
+`dict.zh-CN.ts` 补 4 条：`HD cabinet` → HD 机柜、`Door type` → 门类型、 `Single door` → 单开门、`Double door` → 双开门。（选项带显式 `value`，不会被 translator 的「无 value 的 option 不翻译」规则跳过。）
 
 ---
 
@@ -2068,8 +1903,7 @@ const leafW = single ? widthM : widthM / 2;
 
 ### 现象
 
-3D 视窗**已打开**时复制一个已插板卡的板卡坞，点副本里的板卡：选中态正确（描边、弹窗都对），
-但**相机完全不动**。点源坞里的板卡正常。
+3D 视窗**已打开**时复制一个已插板卡的板卡坞，点副本里的板卡：选中态正确（描边、弹窗都对），但**相机完全不动**。点源坞里的板卡正常。
 
 ### 复现与定位
 
@@ -2082,8 +1916,7 @@ const leafW = single ? widthM : widthM / 2;
 deviceMeshes.get(副本坞) → 存在，但 Box3.setFromObject() 为「空盒」
 ```
 
-引擎侧 `focusDevice()` 本身没问题（`tools/_probe-dupdock-focus.mjs` 里「先复制后开 3D」
-的场景三个目标相机都正确推近）。差别只在**走哪条构建路径**。
+引擎侧 `focusDevice()` 本身没问题（`tools/_probe-dupdock-focus.mjs` 里「先复制后开 3D」的场景三个目标相机都正确推近）。差别只在**走哪条构建路径**。
 
 **根因**：`buildDeviceIncremental()` 里
 
@@ -2091,27 +1924,18 @@ deviceMeshes.get(副本坞) → 存在，但 Box3.setFromObject() 为「空盒�
 const sourceGroup = this.deviceModelGroups.get(templateId);
 clone = sourceGroup.clone(true);
 this.deviceModelGroups.set(device.id, clone);
-this.deviceMeshes.set(device.id, clone);      // ← 登记的是「被合空的对象层级」
+this.deviceMeshes.set(device.id, clone); // ← 登记的是「被合空的对象层级」
 ```
 
-模板板卡坞的可见件早已全部合批进实例池，**轮廓代理挂在 `lodContent` 下、并不在模型组里**。
-克隆体因此拿到一个没有任何几何子节点的空层级 → `Box3.setFromObject()` 为空 →
-`focusDevice()` 里的 `frameBox()` 无从取景，相机不动。
+模板板卡坞的可见件早已全部合批进实例池，**轮廓代理挂在 `lodContent` 下、并不在模型组里**。克隆体因此拿到一个没有任何几何子节点的空层级 → `Box3.setFromObject()` 为空 → `focusDevice()` 里的 `frameBox()` 无从取景，相机不动。
 
-`appendDeviceDetailBatches()` 末尾本来有「整组被合空就补轮廓代理」的兜底，但那段在
-`if (batched > 0)` 里；克隆体继承的是模板**已经合空**的层级，`batched === 0` → 兜底不跑。
+`appendDeviceDetailBatches()` 末尾本来有「整组被合空就补轮廓代理」的兜底，但那段在 `if (batched > 0)` 里；克隆体继承的是模板**已经合空**的层级，`batched === 0` → 兜底不跑。
 
 ### 修复
 
-1. **新增 `cloneTemplateOutlineProxy()`**（`buildDeviceIncremental()` 收尾处调用）：
-   克隆体的 `deviceMeshes` 登记对象取不到几何时，把模板的独立轮廓代理按 `deltaX / deltaY`
-   克隆一份挂回同一父节点，并登记为新设备的 `deviceMeshes`。模板自己的登记对象就是模型组
-   （`deviceMeshes === deviceModelGroups`）时不补。事务回滚里同步摘掉（`proxyClone`）。
-2. **`focusDevice()` 兜底**：登记对象为空盒时退到 `deviceInstanceBox(deviceId)` ——
-   按该设备占用的实例槽位（detail 批 + shell 批）算并集包围盒，再取景。空盒时相机完全不动
-   是最容易被当成「聚焦坏了」的症状，加一层兜底保证「点得中就推得近」。
-3. **`removeDevice()` 顺手修孤儿**：`deviceMeshes` 的登记对象是独立代理时，原来只删 map 条目、
-   代理仍留在场景图里；现在显式 `parent.remove()`。
+1. **新增 `cloneTemplateOutlineProxy()`**（`buildDeviceIncremental()` 收尾处调用）：克隆体的 `deviceMeshes` 登记对象取不到几何时，把模板的独立轮廓代理按 `deltaX / deltaY` 克隆一份挂回同一父节点，并登记为新设备的 `deviceMeshes`。模板自己的登记对象就是模型组（`deviceMeshes === deviceModelGroups`）时不补。事务回滚里同步摘掉（`proxyClone`）。
+2. **`focusDevice()` 兜底**：登记对象为空盒时退到 `deviceInstanceBox(deviceId)` ——按该设备占用的实例槽位（detail 批 + shell 批）算并集包围盒，再取景。空盒时相机完全不动是最容易被当成「聚焦坏了」的症状，加一层兜底保证「点得中就推得近」。
+3. **`removeDevice()` 顺手修孤儿**：`deviceMeshes` 的登记对象是独立代理时，原来只删 map 条目、代理仍留在场景图里；现在显式 `parent.remove()`。
 
 ### 实测
 
@@ -2123,10 +1947,7 @@ this.deviceMeshes.set(device.id, clone);      // ← 登记的是「被合空的
 控制台无错误；「先复制后开 3D」场景无回归
 ```
 
-> ⚠️ 已知局限（未改）：`deviceMeshes` 同时服务「选中描边」和「聚焦取景」，轮廓代理只是
-> 「体积最大的那个零件」，板卡坞取到的是一块 0.719 × 0.341 × 0.008 的薄板。第 65 轮试过
-> 无条件换 `largest` 反而更差；真正的解法是给聚焦单独维护一份**并集包围盒**（本轮只加了
-> 空盒时的兜底，不是常驻并集）。
+> ⚠️ 已知局限（未改）：`deviceMeshes` 同时服务「选中描边」和「聚焦取景」，轮廓代理只是「体积最大的那个零件」，板卡坞取到的是一块 0.719 × 0.341 × 0.008 的薄板。第 65 轮试过无条件换 `largest` 反而更差；真正的解法是给聚焦单独维护一份**并集包围盒**（本轮只加了空盒时的兜底，不是常驻并集）。
 
 ---
 
@@ -2138,8 +1959,7 @@ this.deviceMeshes.set(device.id, clone);      // ← 登记的是「被合空的
 
 ### 复现
 
-`tools/_probe-rail-clone-move.mjs`（建 HD 柜 → 放 6U 导轨架 + 1 个空开 → **开 3D** →
-复制 6 次走增量克隆 → 记录每个空开的 3D 世界 X 与模型组父节点 → 移动首个空开 → 再记录）。
+`tools/_probe-rail-clone-move.mjs`（建 HD 柜 → 放 6U 导轨架 + 1 个空开 → **开 3D** → 复制 6 次走增量克隆 → 记录每个空开的 3D 世界 X 与模型组父节点 → 移动首个空开 → 再记录）。
 
 修复前：
 
@@ -2161,10 +1981,7 @@ if (device.rail) {
 }
 ```
 
-注释按「多台器件共用一个 railGroup」写的，但 `buildRailObject()` 是**每台器件各建一个**
-`railGroup`（`const railGroup = new THREE.Group(); group.add(railGroup);`）并各自登记到
-`deviceMeshes` / `deviceModelGroups`。于是复制出来的空开全部成了首个空开的子节点，
-`tryApplyRailDelta()` 平移首个空开的 railGroup 时，它们被整组带着走。
+注释按「多台器件共用一个 railGroup」写的，但 `buildRailObject()` 是**每台器件各建一个** `railGroup`（`const railGroup = new THREE.Group(); group.add(railGroup);`）并各自登记到 `deviceMeshes` / `deviceModelGroups`。于是复制出来的空开全部成了首个空开的子节点， `tryApplyRailDelta()` 平移首个空开的 railGroup 时，它们被整组带着走。
 
 > 只有**导轨器件**中招：非导轨分支一直是 `parent = sourceGroup.parent`（平级）。
 
@@ -2177,10 +1994,7 @@ clone.quaternion.copy(sourceGroup.quaternion);
 clone.scale.copy(sourceGroup.scale);
 ```
 
-克隆体继承模板的局部变换后挂到**模板的父节点下**（与模板平级）。`belongsTo()` 过滤保留
-（模板组里若混有别的器件仍只克隆属于模板的那部分）。另外在 `parent.add(clone)` 之后补一次
-`clone.updateWorldMatrix(true, true)` —— 换了父节点后父链的世界矩阵是旧的，下面的
-`appendDeviceDetailBatches()` 按 `group.updateMatrixWorld(true)` 算实例矩阵会用到旧值。
+克隆体继承模板的局部变换后挂到**模板的父节点下**（与模板平级）。`belongsTo()` 过滤保留（模板组里若混有别的器件仍只克隆属于模板的那部分）。另外在 `parent.add(clone)` 之后补一次 `clone.updateWorldMatrix(true, true)` —— 换了父节点后父链的世界矩阵是旧的，下面的 `appendDeviceDetailBatches()` 按 `group.updateMatrixWorld(true)` 算实例矩阵会用到旧值。
 
 ### 实测
 
@@ -2195,10 +2009,8 @@ clone.scale.copy(sourceGroup.scale);
 
 ### 探针注意点
 
-- 目标坐标必须落在**空位**上：`layoutRailItems()` 会把越界坐标夹回轨道末端，
-  夹到最后一个器件身上就看不出「移动是否正确」（`TARGET=300` 可用）。
-- 一台设备在同一个实例批里可能占**多个**实例（每个零件一个），量包围盒必须遍历
-  `instancedDeviceIds` 的全部匹配下标，用 `indexOf` 只取第一个零件会得到有噪声的坐标。
+- 目标坐标必须落在**空位**上：`layoutRailItems()` 会把越界坐标夹回轨道末端，夹到最后一个器件身上就看不出「移动是否正确」（`TARGET=300` 可用）。
+- 一台设备在同一个实例批里可能占**多个**实例（每个零件一个），量包围盒必须遍历 `instancedDeviceIds` 的全部匹配下标，用 `indexOf` 只取第一个零件会得到有噪声的坐标。
 - 复制必须发生在**开 3D 之后**，否则走整柜重建、复现不了。
 
 ---
@@ -2207,9 +2019,7 @@ clone.scale.copy(sourceGroup.scale);
 
 ### 现象
 
-导轨架上放 1 个空开后反复复制：第 1 个副本落到右侧紧邻，**第 2 个起直接跳到导轨最右端**
-（690.1 → 654.2 → 618.3 …）；源器件右侧紧邻被占、左侧有空位时则直接落到最左边。
-副本离源器件老远，再拖动源器件时非常容易摆乱。
+导轨架上放 1 个空开后反复复制：第 1 个副本落到右侧紧邻，**第 2 个起直接跳到导轨最右端** （690.1 → 654.2 → 618.3 …）；源器件右侧紧邻被占、左侧有空位时则直接落到最左边。副本离源器件老远，再拖动源器件时非常容易摆乱。
 
 ### 复现
 
@@ -2243,14 +2053,11 @@ const targetX =
 
 新增 `railFindFreeStartNearMM(items, candidate, spec, anchor)`（`utils/hd-rail.ts`）：
 
-1. 源器件**右侧**有空间 → 沿右侧创建，取离源器件**最近**的空位（紧邻右放不下就往右找空档，
-   不再跳到导轨最右端）；
+1. 源器件**右侧**有空间 → 沿右侧创建，取离源器件**最近**的空位（紧邻右放不下就往右找空档，不再跳到导轨最右端）；
 2. 右侧整条导轨都放不下 → 才退到**左侧**，同样取最近；
 3. 都放不下返回 `undefined`。
 
-`duplicateContainerChild()` 改用这个函数。`railFindFreeStartMM()` 原样保留（仍有测试与注释说明
-它是「最右优先」口径）。**不碰** `railSnapStartMM()` / `resolveRailDrop()` —— 拖拽吸附对齐那套
-交互辅助完全不受影响。
+`duplicateContainerChild()` 改用这个函数。`railFindFreeStartMM()` 原样保留（仍有测试与注释说明它是「最右优先」口径）。**不碰** `railSnapStartMM()` / `resolveRailDrop()` —— 拖拽吸附对齐那套交互辅助完全不受影响。
 
 ### 实测
 
@@ -2259,12 +2066,9 @@ const targetX =
 [null, 44.9, 80.8, 116.7, 152.6, 188.5, 224.4]   ← 全部沿源器件右侧依次排开
 ```
 
-新增 5 条单元测试（`src/tests/hd-rail.test.ts`）：两侧都空取右、源在中间两侧都空仍取右、
-右侧紧邻被占取右侧**最近**空位（并断言旧口径会丢到更右）、右侧放不下才退左侧、左侧也放不下
-返回 `undefined`。`hd-rail.test.ts` 23 passed。
+新增 5 条单元测试（`src/tests/hd-rail.test.ts`）：两侧都空取右、源在中间两侧都空仍取右、右侧紧邻被占取右侧**最近**空位（并断言旧口径会丢到更右）、右侧放不下才退左侧、左侧也放不下返回 `undefined`。`hd-rail.test.ts` 23 passed。
 
-3D 端到端回归（`tools/_probe-rail-clone-move.mjs`）：副本现在紧贴源器件排开，移动首个空开后
-其余 6 个位置完全不变。
+3D 端到端回归（`tools/_probe-rail-clone-move.mjs`）：副本现在紧贴源器件排开，移动首个空开后其余 6 个位置完全不变。
 
 ---
 
@@ -2274,13 +2078,11 @@ const targetX =
 
 1. 3D 视窗点机柜以外的地面 / 背景 → **触发复位**（关门 + 相机回默认视角）；
 2. 复位后 3D 已经清选中，**2D 画布仍保持一个机柜被选中** —— 两侧不对齐；
-3. 这时再点 2D 画布里那个「仍被选中」的机柜，**既选不中也不聚焦**
-   （`selection` 的 key 没变，聚焦 effect 直接判重返回）。
+3. 这时再点 2D 画布里那个「仍被选中」的机柜，**既选不中也不聚焦** （`selection` 的 key 没变，聚焦 effect 直接判重返回）。
 
 ### 根因
 
-`Rack3DViewer.svelte` 里 3D 空白单击是**刻意不写 selection** 的（旧注释：只复位 3D 视图，
-否则等价于触发了 2D 画布的空白单击）：
+`Rack3DViewer.svelte` 里 3D 空白单击是**刻意不写 selection** 的（旧注释：只复位 3D 视图，否则等价于触发了 2D 画布的空白单击）：
 
 ```ts
 instance.onSelectRack = (rackId) => {
@@ -2301,14 +2103,9 @@ instance.onSelectDevice = (payload) => {
 
 ### 修复
 
-- **单击空白**：`onSelectRack(null)` 里同步 `selection.clearSelection()`（2D / 3D 对齐），
-  `onSelectDevice(null)` **不再**关门 / 复位相机 —— 复位是**双击**的语义。
-- **双击空白**：`onDoubleClickBlank` 里显式 `closeAllDoors()` + `resetView()`。
-  （双击前的两次单击已经把 selection 清掉了，同步 effect 的「无选中」分支不会再跑，
-  相机复位必须在这里显式做。）
-- 新增 `blankClickSuppressReset` 标记：3D 单击空白触发的「无选中」同步 effect
-  只清选中、跳过关门 / 相机复位。**只在这次点击真的会改变 selection 时才置位**，
-  避免「没东西可清」时残留标记、误吞掉下一次 2D 画布空白单击的复位。
+- **单击空白**：`onSelectRack(null)` 里同步 `selection.clearSelection()`（2D / 3D 对齐）， `onSelectDevice(null)` **不再**关门 / 复位相机 —— 复位是**双击**的语义。
+- **双击空白**：`onDoubleClickBlank` 里显式 `closeAllDoors()` + `resetView()`。（双击前的两次单击已经把 selection 清掉了，同步 effect 的「无选中」分支不会再跑，相机复位必须在这里显式做。）
+- 新增 `blankClickSuppressReset` 标记：3D 单击空白触发的「无选中」同步 effect 只清选中、跳过关门 / 相机复位。**只在这次点击真的会改变 selection 时才置位**，避免「没东西可清」时残留标记、误吞掉下一次 2D 画布空白单击的复位。
 
 ### 实测
 
@@ -2339,18 +2136,14 @@ instance.onSelectDevice = (payload) => {
 `rackWidthPx()` 用「19 英寸参考」折算宽度：
 
 ```ts
-Math.round((BASE_RACK_WIDTH * rackWidthMm(rack)) / REFERENCE_WIDTH_MM)
+Math.round((BASE_RACK_WIDTH * rackWidthMm(rack)) / REFERENCE_WIDTH_MM);
 ```
 
-HD 柜（815×2200mm / 74U）横向 `220×815/482.6 = 372px`，纵向却是 `74×22 = 1628px`。
-横向 px/mm = 0.4565，纵向 px/mm = `22 / (2200/74)` = 0.74 —— **2D 柜被画窄了约 1.62 倍**，
-与 3D 的物理比例 815/2200 = 0.3705 完全对不上。
+HD 柜（815×2200mm / 74U）横向 `220×815/482.6 = 372px`，纵向却是 `74×22 = 1628px`。横向 px/mm = 0.4565，纵向 px/mm = `22 / (2200/74)` = 0.74 —— **2D 柜被画窄了约 1.62 倍**，与 3D 的物理比例 815/2200 = 0.3705 完全对不上。
 
 #### 方案（Option A：只改宽度，不动 `U_HEIGHT_PX`）
 
-`U_HEIGHT_PX` 是 Rack / RackDevice / canvas / AnnotationColumn / BayedRackView /
-dragdrop / export 共用的**纵向**常量，改它会波及所有纵向偏移，风险远高于收益。
-因此只让**同时声明了 `width_mm` 与 `height_mm`** 的机柜按物理宽高比折算宽度：
+`U_HEIGHT_PX` 是 Rack / RackDevice / canvas / AnnotationColumn / BayedRackView / dragdrop / export 共用的**纵向**常量，改它会波及所有纵向偏移，风险远高于收益。因此只让**同时声明了 `width_mm` 与 `height_mm`** 的机柜按物理宽高比折算宽度：
 
 ```ts
 export function rackWidthPx(rack: DimensionedRack): number {
@@ -2364,12 +2157,9 @@ export function rackWidthPx(rack: DimensionedRack): number {
 }
 ```
 
-HD → `round(74×22×815/2200)` = **603px**；旧机柜（无 `height_mm`）像素口径**完全不变**。
-只声明一个物理尺寸（`width_mm` 或 `height_mm` 之一）时仍走旧口径，避免半吊子数据被误折算。
+HD → `round(74×22×815/2200)` = **603px**；旧机柜（无 `height_mm`）像素口径**完全不变**。只声明一个物理尺寸（`width_mm` 或 `height_mm` 之一）时仍走旧口径，避免半吊子数据被误折算。
 
-顺带修 `stores/canvas.svelte.ts` 的 `zoomToDevice()`：`dualViewWidth` 原来硬编码
-`BASE_RACK_WIDTH * 2 + DUAL_VIEW_GAP`，改为 `rackWidthPx(rack) * 2 + DUAL_VIEW_GAP`
-（旧机柜取值相同，行为不变）。
+顺带修 `stores/canvas.svelte.ts` 的 `zoomToDevice()`：`dualViewWidth` 原来硬编码 `BASE_RACK_WIDTH * 2 + DUAL_VIEW_GAP`，改为 `rackWidthPx(rack) * 2 + DUAL_VIEW_GAP` （旧机柜取值相同，行为不变）。
 
 #### 实测（`tools/_probe-rack-aspect.mjs`）
 
@@ -2383,16 +2173,14 @@ HD → `round(74×22×815/2200)` = **603px**；旧机柜（无 `height_mm`）像
 ✅ 2D 柜体宽高比 ≈ 3D 柜外壳宽高比（0.3619 vs 0.3692）
 ```
 
-导轨器件的宽高都由同一个 `mmToPx` 换算（`wMM*mmToPx` / `hMM*mmToPx`），
-板卡用 `hdCardWidthPx(列宽, pxPerMm)`，宽度变化后依然自洽。
+导轨器件的宽高都由同一个 `mmToPx` 换算（`wMM*mmToPx` / `hMM*mmToPx`），板卡用 `hdCardWidthPx(列宽, pxPerMm)`，宽度变化后依然自洽。
 
 ### 任务 2：导出 PNG/SVG 支持板卡坞与导轨架
 
 `src/lib/utils/export/svg.ts` 原来有三处缺口：
 
 1. `const RACK_WIDTH = BASE_RACK_WIDTH;` —— 导出永远按 19" 柜宽画，HD 柜被压窄；
-2. **容器子设备被当成机柜级设备整宽绘制**（`filterDevicesByFace` 没有过滤
-   `container_id`，而 `Rack.svelte` 的 `visibleDevices` 过滤了）；
+2. **容器子设备被当成机柜级设备整宽绘制**（`filterDevicesByFace` 没有过滤 `container_id`，而 `Rack.svelte` 的 `visibleDevices` 过滤了）；
 3. 没有板卡坞 / 导轨架的任何版式（标题带、槽位编号、DIN 轨道、按毫米排布的器件）。
 
 #### 改动
@@ -2414,8 +2202,7 @@ HD → `round(74×22×815/2200)` = **603px**；旧机柜（无 `height_mm`）像
 控制台无错误
 ```
 
-截图 `tools/_export-hd.png`：HD 柜按新宽度绘制，板卡坞有标题带 + 01..12 编号 + 板卡，
-导轨架有蓝色安装板 + DIN 轨道 + 空开，图例列出 `空开 (36×98mm)`。
+截图 `tools/_export-hd.png`：HD 柜按新宽度绘制，板卡坞有标题带 + 01..12 编号 + 板卡，导轨架有蓝色安装板 + DIN 轨道 + 空开，图例列出 `空开 (36×98mm)`。
 
 ---
 
@@ -2427,10 +2214,7 @@ HD → `round(74×22×815/2200)` = **603px**；旧机柜（无 `height_mm`）像
 
 ### 改动
 
-第 72 轮把「单击空白」做成「同步清 2D 选中、不复位相机」，本轮按用户要求**整体撤销**，
-并且要的是真正的**无事件**（连 3D 自己的选中都不动），所以必须在引擎层提前返回 ——
-只在 viewer 里把回调改空是不够的：`pick()` 已经先跑过 `setSelectedRack(null)`，
-3D 轮廓照样会消失。
+第 72 轮把「单击空白」做成「同步清 2D 选中、不复位相机」，本轮按用户要求**整体撤销**，并且要的是真正的**无事件**（连 3D 自己的选中都不动），所以必须在引擎层提前返回 ——只在 viewer 里把回调改空是不够的：`pick()` 已经先跑过 `setSelectedRack(null)`，3D 轮廓照样会消失。
 
 `rack-scene.ts` 的 `pick()`：
 
@@ -2444,10 +2228,7 @@ if (rackId === null && device === null) return;
 
 必须放在 `setSelectedRack` / 任何回调**之前**，否则就不是「什么都不发生」。
 
-`Rack3DViewer.svelte` 侧只需更新注释：`onSelectRack(null)` / `onSelectDevice(null)`
-现在**只**由「xray 模式下点到机柜外壳」触发（外壳在 xray 下不参与选中，仍按点空白处理），
-`blankClickSuppressReset` 保留为这条路径服务。双击空白（`onDoubleClickBlank`）不变，
-它本来就显式做 `clearSelection + closeAllDoors + resetView`。
+`Rack3DViewer.svelte` 侧只需更新注释：`onSelectRack(null)` / `onSelectDevice(null)` 现在**只**由「xray 模式下点到机柜外壳」触发（外壳在 xray 下不参与选中，仍按点空白处理）， `blankClickSuppressReset` 保留为这条路径服务。双击空白（`onDoubleClickBlank`）不变，它本来就显式做 `clearSelection + closeAllDoors + resetView`。
 
 ### 实测（`tools/_probe-blank-click.mjs`，断言已按新契约改写）
 
@@ -2474,29 +2255,21 @@ if (rackId === null && device === null) return;
 
 `tools/_probe-canvas-blank-click.mjs` 实测发现 2D 画布空白单击**并没有**等价于 3D 双击空白：
 
-| 动作 | 3D 双击空白 | 2D 画布单击空白（改前） |
-|---|---|---|
-| 清 2D / 3D 选中 | ✅ | ✅ |
-| 清 `activeRackId` | ✅ | ❌ **没清** |
-| 关所有柜门 | ✅ | ✅（靠「无选中」effect） |
-| 相机回全景 | ✅ | ✅（靠「无选中」effect） |
-| **什么都没选中时也复位** | ✅ | ❌ **什么都不做** |
+| 动作                     | 3D 双击空白 | 2D 画布单击空白（改前）  |
+| ------------------------ | ----------- | ------------------------ |
+| 清 2D / 3D 选中          | ✅          | ✅                       |
+| 清 `activeRackId`        | ✅          | ❌ **没清**              |
+| 关所有柜门               | ✅          | ✅（靠「无选中」effect） |
+| 相机回全景               | ✅          | ✅（靠「无选中」effect） |
+| **什么都没选中时也复位** | ✅          | ❌ **什么都不做**        |
 
-根因：`Canvas.svelte` 的 `handleCanvasClick` 只调 `selectionStore.clearSelection()`，
-而 `selection.clearSelection()` **不会**清 `activeRackId`（见 Rack3DViewer 里那条
-「判断依据只能取 selection store」的注释）；3D 侧的关门 / 复位完全依赖「无选中」
-同步 effect —— selection 早已是空时点空白不会触发任何 effect。
+根因：`Canvas.svelte` 的 `handleCanvasClick` 只调 `selectionStore.clearSelection()`，而 `selection.clearSelection()` **不会**清 `activeRackId`（见 Rack3DViewer 里那条「判断依据只能取 selection store」的注释）；3D 侧的关门 / 复位完全依赖「无选中」同步 effect —— selection 早已是空时点空白不会触发任何 effect。
 
 ### 改动
 
-1. `three/view.svelte.ts`：新增「点空白复位」请求计数 `resetRequests` + `requestFullReset()`。
-   2D 组件不该直接碰 3D 控制器，只 +1，由 `Rack3DViewer` 的 `$effect` 消费；
-   3D 面板没开时没人消费，2D 侧不受影响。
-2. `Rack3DViewer.svelte`：抽出 `resetFromBlank()`（清选中 + 清 activeRackId + 清 picked/anchor +
-   `controller.clearSelection()` + `closeAllDoors()` + `autoFocus` 时 `resetView()`），
-   `onDoubleClickBlank` 与新的 `resetRequests` effect **共用**它 —— 两条路径不可能再跑偏。
-3. `Canvas.svelte` 的 `handleCanvasClick`：`clearSelection()` 之外补
-   `layoutStore.setActiveRack(null)` + `view3D.requestFullReset()`。
+1. `three/view.svelte.ts`：新增「点空白复位」请求计数 `resetRequests` + `requestFullReset()`。2D 组件不该直接碰 3D 控制器，只 +1，由 `Rack3DViewer` 的 `$effect` 消费；3D 面板没开时没人消费，2D 侧不受影响。
+2. `Rack3DViewer.svelte`：抽出 `resetFromBlank()`（清选中 + 清 activeRackId + 清 picked/anchor + `controller.clearSelection()` + `closeAllDoors()` + `autoFocus` 时 `resetView()`）， `onDoubleClickBlank` 与新的 `resetRequests` effect **共用**它 —— 两条路径不可能再跑偏。
+3. `Canvas.svelte` 的 `handleCanvasClick`：`clearSelection()` 之外补 `layoutStore.setActiveRack(null)` + `view3D.requestFullReset()`。
 
 ### 实测
 
@@ -2509,7 +2282,48 @@ if (rackId === null && device === null) return;
 ④ 再点 2D 空白：       cam [12.79,10.4,16.98] —— **无选中时也复位**
 ```
 
-④ 的机位与 ② 不完全相同是预期的：`resetView()` 按 `sceneBox()` 取景，
-门开合会改变包围盒（② 时门还开着，④ 时门已关），所以只断言「相机动了 + 回到预设机位附近」。
+④ 的机位与 ② 不完全相同是预期的：`resetView()` 按 `sceneBox()` 取景，门开合会改变包围盒（② 时门还开着，④ 时门已关），所以只断言「相机动了 + 回到预设机位附近」。
 
 回归：`tools/_probe-blank-click.mjs`（第 74 轮）8 项仍全通过 —— 3D 单击空白依旧无事件。
+
+---
+
+## 五十一、第 76 轮
+
+### 需求
+
+> 做一次设备库类别优化：本项目只考虑电源中的大/小电源、层板中的 12U 板卡坞和 6U 导轨架，
+> 以及能放入板卡坞/导轨架的设备；其余设备隐藏；分类下内容为 0 时隐藏；
+> “其他”混杂多种类型，要按设备类型分组。
+
+### 改动
+
+1. `hd-card.ts`：新增 `isBayFrameType()` / `isBayCardDeviceType()`。
+   板卡判据沿用全项目稳定口径 `hd-card-*` 前缀，并补 `hdLightCount` 以支持自定义板卡。
+2. `deviceFilters.ts`：新增项目设备库口径 `isProjectPaletteDevice()` /
+   `filterProjectPaletteDevices()` / `groupProjectDevicesByType()`：
+   - 容器：只保留 `hd-frame-12u-bay` + `hd-frame-6u-rail`；
+     数据里已有的 12U 导轨架 / 6U 空板一并隐藏。
+   - 板卡：可插入板卡坞的 `hd-card-*`。
+   - 导轨器件：`railDeviceSpec(device) !== null`，覆盖空开、大/小电源、首尾模块。
+   - 其他 starter / 品牌 / 自定义设备全部隐藏。
+   - 子分组：板卡坞 / 导轨架 / 板卡 / 导轨器件，空分组直接省略。
+3. `DevicePalette.svelte`：在 `allPaletteDevices` 之前统一应用项目过滤，
+   品牌、类别、A-Z、搜索、Pin 共用同一池；类别模式渲染类型子分组；
+   默认展开类别从已隐藏的 `server` 改为 `power`。
+4. `starterLibrary.ts`：`hd-psu` 显示名由「电源」改为「小电源」，与「大电源」对齐。
+
+### 实测
+
+针对性 vitest 17 项全通过，`svelte-check` 0 error / 0 warning。浏览器实测：
+
+```
+类别模式：电源(2) / 层板(2) / 其他(9)
+其他子分组：板卡(6) / 导轨器件(5)
+品牌模式：通用(13)，旧品牌分区全部消失
+A-Z 模式：全部设备(13)
+搜索 server：无结果；搜索 板卡：6 项
+控制台无错误
+```
+
+截图：`tools/_palette-category-optimized.png`。

@@ -826,30 +826,30 @@ const STARTER_DEVICES: StarterDeviceSpec[] = [
         //         （见 utils/hd-rail.ts 的 flex 排布），不再按格子数切分。
         // blank = 8 columns (free placement, grid gives alignment + equal spacing).
         const colCount = kind === "bay" ? 12 : kind === "rail" ? 1 : 8;
-      return {
-        slug: `hd-frame-${u}u-${kind}`,
-        model: `HD ${u}U ${kind === "rail" ? "导轨架" : kind === "bay" ? "板卡坞" : "空板"}`,
-        u_height: u,
-        category: "shelf" as const,
-        subdevice_role: "parent" as const,
-        is_full_depth: false,
-        slots: Array.from({ length: colCount }, (_, i) => ({
-          id: `slot-${i + 1}`,
-          name: `${kind === "bay" ? "板卡槽" : "安装位"} ${i + 1}`,
-          // All HD frames use one row of columns; colAtX() resolves the drop.
-          position: { row: 0, col: i },
-          // height_units=1 means "full frame height" in ContainerSlots.
-          height_units: 1,
-          width_fraction: 1 / colCount,
-          mountKind: kind,
-          // 板卡坞只接受板卡；滑轨/空板接受电源与空开
-          accepts:
-            kind === "bay"
-              ? (["other"] as DeviceCategory[])
-              : (["power", "other"] as DeviceCategory[]),
-        })),
-      };
-    }),
+        return {
+          slug: `hd-frame-${u}u-${kind}`,
+          model: `HD ${u}U ${kind === "rail" ? "导轨架" : kind === "bay" ? "板卡坞" : "空板"}`,
+          u_height: u,
+          category: "shelf" as const,
+          subdevice_role: "parent" as const,
+          is_full_depth: false,
+          slots: Array.from({ length: colCount }, (_, i) => ({
+            id: `slot-${i + 1}`,
+            name: `${kind === "bay" ? "板卡槽" : "安装位"} ${i + 1}`,
+            // All HD frames use one row of columns; colAtX() resolves the drop.
+            position: { row: 0, col: i },
+            // height_units=1 means "full frame height" in ContainerSlots.
+            height_units: 1,
+            width_fraction: 1 / colCount,
+            mountKind: kind,
+            // 板卡坞只接受板卡；滑轨/空板接受电源与空开
+            accepts:
+              kind === "bay"
+                ? (["other"] as DeviceCategory[])
+                : (["power", "other"] as DeviceCategory[]),
+          })),
+        };
+      }),
   ),
 
   // ---- HD 导轨器件（尺寸取自参考模型图，单位 mm）----
@@ -868,12 +868,18 @@ const STARTER_DEVICES: StarterDeviceSpec[] = [
       allowRailMount: true,
       // 空开支持「合闸 / 分闸」状态注入，默认 on=true（3D 拨杆朝上）。
       simCapability: "switch",
-      rail: { wMM: 35.9, hMM: 97.9, dMM: 62, heat: "normal", minClearanceMM: 0 },
+      rail: {
+        wMM: 35.9,
+        hMM: 97.9,
+        dMM: 62,
+        heat: "normal",
+        minClearanceMM: 0,
+      },
     },
   },
   {
     slug: "hd-psu",
-    model: "电源",
+    model: "小电源",
     u_height: 1,
     category: "power" as const,
     subdevice_role: "child" as const,
@@ -894,7 +900,13 @@ const STARTER_DEVICES: StarterDeviceSpec[] = [
     colour: "#23272e",
     custom_fields: {
       allowRailMount: true,
-      rail: { wMM: 132.2, hMM: 160.4, dMM: 130, heat: "hot", minClearanceMM: 9 },
+      rail: {
+        wMM: 132.2,
+        hMM: 160.4,
+        dMM: 130,
+        heat: "hot",
+        minClearanceMM: 9,
+      },
     },
   },
   // ---- 导轨两端占位模块（参考图：一排空开左右各一个接线/末端块）----
@@ -910,7 +922,13 @@ const STARTER_DEVICES: StarterDeviceSpec[] = [
     custom_fields: {
       allowRailMount: true,
       railRole: "first",
-      rail: { wMM: 35.9, hMM: 97.9, dMM: 62, heat: "normal", minClearanceMM: 0 },
+      rail: {
+        wMM: 35.9,
+        hMM: 97.9,
+        dMM: 62,
+        heat: "normal",
+        minClearanceMM: 0,
+      },
     },
   },
   {
@@ -924,7 +942,13 @@ const STARTER_DEVICES: StarterDeviceSpec[] = [
     custom_fields: {
       allowRailMount: true,
       railRole: "last",
-      rail: { wMM: 35.9, hMM: 97.9, dMM: 62, heat: "normal", minClearanceMM: 0 },
+      rail: {
+        wMM: 35.9,
+        hMM: 97.9,
+        dMM: 62,
+        heat: "normal",
+        minClearanceMM: 0,
+      },
     },
   },
 
@@ -957,14 +981,16 @@ const STARTER_DEVICES: StarterDeviceSpec[] = [
   },
 
   // ---- HD 板卡坞用板卡（6 种，按参考图的灯标签统计） ----
-  ...([
-    ["hd-card-16ch", "16 通道板卡", 18],
-    ["hd-card-10ch", "10 通道板卡", 12],
-    ["hd-card-network", "网络板卡", 6],
-    ["hd-card-comm-a", "通信板卡 A", 7],
-    ["hd-card-comm-b", "通信板卡 B (TRXC)", 7],
-    ["hd-card-analog", "模拟量板卡", 2],
-  ] as const).map(([slug, model, lightCount]) => ({
+  ...(
+    [
+      ["hd-card-16ch", "16 通道板卡", 18],
+      ["hd-card-10ch", "10 通道板卡", 12],
+      ["hd-card-network", "网络板卡", 6],
+      ["hd-card-comm-a", "通信板卡 A", 7],
+      ["hd-card-comm-b", "通信板卡 B (TRXC)", 7],
+      ["hd-card-analog", "模拟量板卡", 2],
+    ] as const
+  ).map(([slug, model, lightCount]) => ({
     slug,
     model,
     u_height: 2,
